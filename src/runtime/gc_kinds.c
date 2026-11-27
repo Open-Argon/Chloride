@@ -96,7 +96,8 @@ static void object_traverse(GCHeader *h, gc_visit_fn visit, void *ctx) {
   // and its attribute dictionary.
   for (size_t i = 0; i < o->built_in_slot_length; i++)
     VISIT(o->built_in_slot[i].value);
-  hashmap_GC_traverse_from(o->dict, o, visit, ctx);
+  if (o->dict) // usually NULL (numbers, strings): skip the call
+    hashmap_GC_traverse_from(o->dict, o, visit, ctx);
 
   // Then whatever its type keeps in `value`.
   switch (o->type) {
@@ -221,7 +222,8 @@ static void object_finalize(GCHeader *h) {
   ArgonObject *o = (ArgonObject *)h;
 
   // An attribute dict always belongs to its object (it's never shared).
-  hashmap_GC_free(o->dict);
+  if (o->dict)
+    hashmap_GC_free(o->dict);
 
   switch (o->type) {
   case TYPE_STRING:

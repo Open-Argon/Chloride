@@ -338,9 +338,10 @@ static void *allocate(uint8_t kind, size_t size, bool young_candidate) {
   if (lock)
     gc_mutex_lock(&alloc_lock);
   GCHeader *h = heap_alloc(size); // zeroed: refcount 0, gc_refs 0
-  h->kind = kind;
-  h->flags = GC_MORTAL;
-  h->birth = birth_counter++;
+  // Write the whole header at once. Setting the bitfields one by one reads
+  // back the word memset has just written with wide vector stores, which
+  // stalls (store forwarding) on every allocation.
+  *h = (GCHeader){.birth = birth_counter++, .kind = kind, .flags = GC_MORTAL};
   stats.allocated++;
   stats.live++;
 

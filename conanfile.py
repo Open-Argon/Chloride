@@ -13,14 +13,13 @@ class ArgonConan(ConanFile):
 
     settings = "os", "compiler", "build_type", "arch"
     generators = "CMakeDeps"
-    # Remove tool_requires, no flex from Conan
-    requires = [
-        "gmp/6.3.0",
-        "bdwgc/8.2.6",
-        "mpfr/4.2.2"
-    ]
+
+    # Garbage collector backend (see src/gc/README.md):
+    #   conan install . -o "&:gc=custom" ...   (default: boehm)
+    options = {"gc": ["boehm", "custom"]}
 
     default_options = {
+        "gc": "boehm",
         "gmp/*:shared": False,
         "mpfr/*:shared": False,
         "bdwgc/*:shared": False,
@@ -28,6 +27,13 @@ class ArgonConan(ConanFile):
         "bdwgc/*:threads": True,
         "bdwgc/*:disable_debug": True,
     }
+
+    # Remove tool_requires, no flex from Conan
+    def requirements(self):
+        self.requires("gmp/6.3.0")
+        self.requires("mpfr/4.2.2")
+        if self.options.gc == "boehm":
+            self.requires("bdwgc/8.2.6")
 
     def layout(self):
         self.folders.source = "."
@@ -43,6 +49,7 @@ class ArgonConan(ConanFile):
             raise Exception("Flex not found in system PATH. Please install flex on Linux/macOS.")
 
         tc.variables["FLEX_EXECUTABLE"] = flex_path.replace("\\", "\\\\")
+        tc.variables["ARGON_GC"] = str(self.options.gc)
         tc.generate()
 
     def build(self):
