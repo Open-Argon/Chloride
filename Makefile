@@ -74,9 +74,15 @@ $(LEXER_C) $(LEXER_H): $(LEXER_SRC)
 # ------------------------------------------------------------
 # Compile rule
 # ------------------------------------------------------------
-$(BUILD_DIR)/%.o: %.c
+# -MMD writes the headers each object includes to a .d file next to it, so a
+# changed header rebuilds every object that uses it (-MP keeps a deleted header
+# from breaking the build). Objects also depend on this Makefile, so a change
+# to the flags rebuilds them all.
+$(BUILD_DIR)/%.o: %.c Makefile
 	@mkdir -p $(dir $@)
-	$(CC) -O3 -c $< -o $@ $(CFLAGS)
+	$(CC) -O3 -MMD -MP -c $< -o $@ $(CFLAGS)
+
+-include $(OBJFILES:.o=.d)
 
 # ------------------------------------------------------------
 # Link final binary

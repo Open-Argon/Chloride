@@ -171,7 +171,7 @@ static ArgonObject *frame_function_name(darray_armem *frames, size_t i) {
 void output_err(ArErr *err) {
   Translated gc_translated = {
       UINT8_MAX,    0,  0,  0,        {-1, 0, 0}, {NULL, 0, 0},
-      {NULL, 0, 0}, {}, {}, "<error>"};
+      {NULL, 0, 0}, {}, {}, "<error>", NULL};
   RuntimeState state;
   init_runtime_state(&state, gc_translated, "<error>");
   if (!is_error(err))
@@ -389,7 +389,7 @@ static void json_write_string(FILE *out, const char *data, size_t length) {
 void output_err_json(ArErr *err, FILE *out) {
   Translated gc_translated = {
       UINT8_MAX,    0,  0,  0,        {-1, 0, 0}, {NULL, 0, 0},
-      {NULL, 0, 0}, {}, {}, "<error>"};
+      {NULL, 0, 0}, {}, {}, "<error>", NULL};
   RuntimeState state;
   init_runtime_state(&state, gc_translated, "<error>");
   fputs("{\"ok\":false,\"type\":", out);
