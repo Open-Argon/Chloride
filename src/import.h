@@ -21,6 +21,9 @@ int get_executable_path(char *path, size_t size);
 extern struct hashmap_GC *importing_hash_table;
 extern struct hashmap_GC *imported_hash_table;
 
+Translated compile_argon_source(char *path, const char *source, size_t length,
+                                bool expression_only, ArErr *err);
+
 Stack *ar_import(char *current_directory, char *path_relative, ArErr *err,
                  bool is_main);
 

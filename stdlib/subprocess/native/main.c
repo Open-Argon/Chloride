@@ -70,8 +70,100 @@ static void free_argv(char **argv) {
 
   free(argv);
 }
+// Length of the NAME part of a "NAME=value" entry.
+static size_t env_name_length(const char *entry) {
+  const char *eq = strchr(entry, '=');
+  return eq ? (size_t)(eq - entry) : strlen(entry);
+}
+
+static bool env_names_equal(const char *a, size_t a_len, const char *b,
+                            size_t b_len) {
+  if (a_len != b_len)
+    return false;
+#ifdef _WIN32
+  // Windows environment variable names are case-insensitive
+  return _strnicmp(a, b, a_len) == 0;
+#else
+  return memcmp(a, b, a_len) == 0;
+#endif
+}
+
+// True if `entry`'s name is set by one of `overrides`.
+static bool env_overridden(const char *entry, char **overrides) {
+  size_t len = env_name_length(entry);
+  for (size_t i = 0; overrides[i]; i++) {
+    if (env_names_equal(entry, len, overrides[i],
+                        env_name_length(overrides[i])))
+      return true;
+  }
+  return false;
+}
+
+#ifndef _WIN32
+extern char **environ;
+
+// The child's environment: the current one, with `overrides` ("NAME=value")
+// replacing or adding variables. Built before fork(), since allocating
+// memory in the child of a multi-threaded process is not safe. The strings
+// are shared, only the array is new; free it with free().
+static char **build_envp(char **overrides) {
+  size_t count = 0, extra = 0;
+  for (char **e = environ; e && *e; e++)
+    count++;
+  for (size_t i = 0; overrides[i]; i++)
+    extra++;
+  char **envp = malloc(sizeof(char *) * (count + extra + 1));
+  if (!envp)
+    return NULL;
+  size_t n = 0;
+  for (char **e = environ; e && *e; e++) {
+    if (!env_overridden(*e, overrides))
+      envp[n++] = *e;
+  }
+  for (size_t i = 0; overrides[i]; i++)
+    envp[n++] = overrides[i];
+  envp[n] = NULL;
+  return envp;
+}
+#else
+// Windows CreateProcess environment block: "NAME=value\0...\0\0".
+static char *build_env_block(char **overrides) {
+  char *current = GetEnvironmentStringsA();
+  if (!current)
+    return NULL;
+  size_t size = 1;
+  for (char *e = current; *e; e += strlen(e) + 1) {
+    if (!env_overridden(e, overrides))
+      size += strlen(e) + 1;
+  }
+  for (size_t i = 0; overrides[i]; i++)
+    size += strlen(overrides[i]) + 1;
+  char *block = malloc(size);
+  if (!block) {
+    FreeEnvironmentStringsA(current);
+    return NULL;
+  }
+  char *out = block;
+  for (char *e = current; *e; e += strlen(e) + 1) {
+    if (!env_overridden(e, overrides)) {
+      size_t len = strlen(e) + 1;
+      memcpy(out, e, len);
+      out += len;
+    }
+  }
+  for (size_t i = 0; overrides[i]; i++) {
+    size_t len = strlen(overrides[i]) + 1;
+    memcpy(out, overrides[i], len);
+    out += len;
+  }
+  *out = '\0';
+  FreeEnvironmentStringsA(current);
+  return block;
+}
+#endif
+
 ARGON_FUNCTION(process_start, {
-  if (api->fix_to_arg_size(5, argc, err))
+  if (api->fix_to_arg_size(6, argc, err))
     return api->ARGON_NULL;
 
   char **process_args = argon_array_to_argv(api, argv[0], err);
@@ -86,6 +178,13 @@ ARGON_FUNCTION(process_start, {
   if (argv[4] != api->ARGON_NULL) {
     cwd = api->argon_to_string(argv[4], err).data;
     if (api->is_error(err)) return api->ARGON_NULL;
+  }
+
+  // argv[5]: array of "NAME=value" strings to add to the child's environment
+  char **env_overrides = argon_array_to_argv(api, argv[5], err);
+  if (api->is_error(err)) {
+    free_argv(process_args);
+    return api->ARGON_NULL;
   }
 
   FileHandle *stdin_handle = (FileHandle *)stdin_buffer.data;
@@ -155,10 +254,14 @@ ARGON_FUNCTION(process_start, {
     strcat(cmdline, "\" ");
   }
 
-  BOOL ok =
-      CreateProcessA(NULL, cmdline, NULL, NULL, TRUE, 0, NULL, cwd, &si, &pi);
+  char *env_block = env_overrides[0] ? build_env_block(env_overrides) : NULL;
+
+  BOOL ok = CreateProcessA(NULL, cmdline, NULL, NULL, TRUE, 0, env_block, cwd,
+                           &si, &pi);
 
   free(cmdline);
+  free(env_block);
+  free_argv(env_overrides);
 
   if (null_device != INVALID_HANDLE_VALUE)
     CloseHandle(null_device);
@@ -180,9 +283,13 @@ ARGON_FUNCTION(process_start, {
     if (handles[i]->type != FILE_NULL && handles[i]->fp)
       fflush(handles[i]->fp);
 
+  char **envp = env_overrides[0] ? build_envp(env_overrides) : NULL;
+
   pid_t pid = fork();
 
   if (pid == 0) {
+    if (envp)
+      environ = envp;
     if (cwd && chdir(cwd) == -1)
         _exit(127);
 
@@ -207,6 +314,9 @@ ARGON_FUNCTION(process_start, {
   }
 
   handle->pid = pid;
+
+  free(envp);
+  free_argv(env_overrides);
 
 #endif
 

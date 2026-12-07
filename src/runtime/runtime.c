@@ -15,6 +15,7 @@
 #include "assignment/assignment.h"
 #include "call/call.h"
 #include "declaration/declaration.h"
+#include "eval/eval.h"
 #include "import/import.h"
 #include "internals/dynamic_array_armem/darray_armem.h"
 #include "internals/hashmap/hashmap.h"
@@ -28,6 +29,7 @@
 #include "objects/literals/literals.h"
 #include "objects/number/number.h"
 #include "objects/object.h"
+#include "objects/scope/scope.h"
 #include "objects/slice/slice.h"
 #include "objects/string/string.h"
 #include "objects/term/term.h"
@@ -1282,6 +1284,7 @@ void bootstrap_types() {
   init_tuple_type();
   init_range_iterator();
   init_slice_type();
+  init_scope_type();
   init_small_chars();
 
   native_api.ARGON_NULL = ARGON_NULL;
@@ -1333,6 +1336,14 @@ void bootstrap_globals() {
   IS_INSTANCE =
       create_argon_native_function("is_instance", ARGON_FUNC_ARGON_is_instance);
   add_to_scope(Global_Scope, "is_instance", IS_INSTANCE);
+
+  add_to_scope(Global_Scope, "eval",
+               create_argon_native_function("eval", ARGON_FUNC_ARGON_eval));
+  add_to_scope(Global_Scope, "exec",
+               create_argon_native_function("exec", ARGON_FUNC_ARGON_exec));
+  add_to_scope(Global_Scope, "exit",
+               create_argon_native_function("exit", ARGON_FUNC_ARGON_exit));
+  add_to_scope(Global_Scope, "scope", ARGON_SCOPE_TYPE);
 
   // exceptions
   add_to_scope(Global_Scope, "BaseException", BaseException);
@@ -1513,7 +1524,8 @@ void init_runtime_state(RuntimeState *runtime, Translated translated,
                      {NULL},
                      createHashmap_GC(),
                      path,
-                     0};
+                     0,
+                     NULL};
 }
 
 Stack *create_scope(Stack *prev
@@ -1525,6 +1537,7 @@ Stack *create_scope(Stack *prev
   stack->scope = NULL;
   stack->prev = prev;
   stack->captured = false;
+  stack->is_global = false;
   return stack;
   // }
   // prev->fake_new_scopes++;
@@ -1557,6 +1570,82 @@ bool is_instance(ArgonObject *object, ArgonObject *type_) {
   } while (objects_type && objects_type != ARGON_NULL);
 
   return false;
+}
+
+static ArgonObject *create_frame_info(ArgonObject *path, ArgonObject *line,
+                                     ArgonObject *column, ArgonObject *length,
+                                     ArgonObject *function,
+                                     ArgonObject *scope) {
+  struct hashmap_GC *info = createHashmap_GC();
+  add_to_hashmap(info, "path", path);
+  add_to_hashmap(info, "line", line);
+  add_to_hashmap(info, "column", column);
+  add_to_hashmap(info, "length", length);
+  add_to_hashmap(info, "function", function);
+  add_to_hashmap(info, "scope", scope);
+  return create_dictionary(info);
+}
+
+// Called for each frame an exception unwinds through. Appends the location
+// to exception.stack_trace (a tuple of path, line, column, length) and the
+// richer exception.frames entry (a dictionary that also has the function name
+// and the frame's scope, so a debugger can inspect or evaluate code there).
+// The two arrays always line up index for index.
+static void record_stack_frame(ArgonObject *exception, StackFrame *frame) {
+  ArgonObject *stack_trace_obj = get_builtin_field(exception, stack_trace);
+  if (!stack_trace_obj || stack_trace_obj->type != TYPE_ARRAY)
+    return;
+  darray_armem *trace = stack_trace_obj->value.as_array;
+
+  ArgonObject *frames_obj = get_builtin_field(exception, frames);
+  if (!frames_obj || frames_obj->type != TYPE_ARRAY) {
+    // First frame recorded: catch up with any locations already in the
+    // trace (e.g. the position of a syntax error), which have no scope.
+    frames_obj = ARGON_FUNC_ARRAY_CREATE(0, NULL, NULL, NULL, NULL, NULL);
+    for (size_t i = 0; i < trace->size; i++) {
+      ArgonObject *entry = *(ArgonObject **)darray_armem_get(trace, i);
+      if (entry->type != TYPE_TUPLE || entry->value.as_tuple.size < 4)
+        continue;
+      ArgonObject **t = entry->value.as_tuple.data;
+      ArgonObject *info =
+          create_frame_info(t[0], t[1], t[2], t[3], ARGON_NULL, ARGON_NULL);
+      darray_armem_insert(frames_obj->value.as_array,
+                          frames_obj->value.as_array->size, &info);
+    }
+    add_builtin_field(exception, frames, frames_obj);
+  }
+
+  ArgonObject *path =
+      new_string_object_null_terminated(frame->translated.path);
+  ArgonObject *line =
+      new_number_object_from_int64(frame->source_location.line);
+  ArgonObject *column =
+      new_number_object_from_int64(frame->source_location.column);
+  ArgonObject *length =
+      new_number_object_from_int64(frame->source_location.length);
+
+  ArgonObject *tuple = ARGON_FUNC_TUPLE_CREATE(
+      4, (ArgonObject *[]){path, line, column, length}, NULL, NULL, NULL,
+      NULL);
+  darray_armem_insert(trace, trace->size, &tuple);
+
+  ArgonObject *function_name = ARGON_NULL;
+  if (frame->state.function) {
+    ArgonObject *name = get_builtin_field(frame->state.function, __name__);
+    if (name)
+      function_name = name;
+  }
+
+  // The exception now refers to these scopes, so loops must not clear and
+  // reuse them (the same rule as for closures).
+  for (Stack *s = frame->stack; s && !s->captured; s = s->prev)
+    s->captured = true;
+
+  ArgonObject *info = create_frame_info(path, line, column, length,
+                                        function_name,
+                                        create_scope_object(frame->stack));
+  darray_armem_insert(frames_obj->value.as_array,
+                      frames_obj->value.as_array->size, &info);
 }
 
 void runtime(Translated _translated, RuntimeState _state, Stack *stack,
@@ -3336,23 +3425,8 @@ void runtime(Translated _translated, RuntimeState _state, Stack *stack,
     }
 
     if (is_error(&err)) {
-      ArgonObject *stack_trace_obj = get_builtin_field(err.ptr, stack_trace);
-      if (stack_trace_obj && stack_trace_obj->type == TYPE_ARRAY &&
-          !quiet_throw) {
-        ArgonObject *frame = ARGON_FUNC_TUPLE_CREATE(
-            4,
-            (ArgonObject *[]){new_string_object_null_terminated(
-                                  currentStackFrame->translated.path),
-                              new_number_object_from_int64(
-                                  currentStackFrame->source_location.line),
-                              new_number_object_from_int64(
-                                  currentStackFrame->source_location.column),
-                              new_number_object_from_int64(
-                                  currentStackFrame->source_location.length)},
-            NULL, NULL, NULL, NULL);
-        darray_armem_insert(stack_trace_obj->value.as_array,
-                            stack_trace_obj->value.as_array->size, &frame);
-      }
+      if (!quiet_throw)
+        record_stack_frame(err.ptr, currentStackFrame);
       ErrorCatch err_catch;
 
       if (state->catch_errors.data &&

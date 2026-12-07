@@ -96,7 +96,10 @@
   X(from_byte)                                                                 \
   X(to_byte)                                                                   \
   X(to_hex)                                                                    \
-  X(from_hex)
+  X(from_hex)                                                                  \
+  X(frames)                                                                    \
+  X(locals)                                                                    \
+  X(globals)
 
 typedef enum {
 #define X(name) name,
@@ -167,6 +170,9 @@ typedef struct Stack {
   // then give each iteration a fresh scope instead of clearing this one.
   // Invariant: if a scope is captured, so are all of its ancestors.
   bool captured;
+  // True for a module's top-level scope, and for a dictionary used as the
+  // scope of eval/exec: the scope that globals() refers to.
+  bool is_global;
 } Stack;
 
 struct default_value {
@@ -268,6 +274,7 @@ struct ArgonObject {
     darray_armem *as_array;
     native_fn native_fn;
     struct argon_function_struct *argon_fn;
+    struct Stack *as_scope;
   } value;
 };
 

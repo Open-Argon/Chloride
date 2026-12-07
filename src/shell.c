@@ -181,6 +181,7 @@ int shell() {
   Stack *main_scope = create_scope(Global_Scope
     //, true
   );
+  main_scope->is_global = true;
 
   char path[PATH_MAX];
 

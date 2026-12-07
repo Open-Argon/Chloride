@@ -7,6 +7,7 @@
 #include "err.h"
 #include "../external/libdye/include/dye.h"
 #include "arobject.h"
+#include "hash_data/hash_data.h"
 #include "memory.h"
 #include "runtime/api/api.h"
 #include "runtime/internals/dynamic_array_armem/darray_armem.h"
@@ -150,6 +151,23 @@ bool convert_to_stackTraceFrame(ArgonObject *frame_obj,
   return true;
 }
 
+// The name of the function running in frame i of the exception, or NULL if
+// unknown (module level code, or no frames information).
+static ArgonObject *frame_function_name(darray_armem *frames, size_t i) {
+  if (!frames || i >= frames->size)
+    return NULL;
+  ArgonObject *info = *(ArgonObject **)darray_armem_get(frames, i);
+  if (!info || info->type != TYPE_DICTIONARY)
+    return NULL;
+  static uint64_t key_hash = 0;
+  if (!key_hash)
+    key_hash = siphash64_bytes("function", 8, siphash_key_fixed);
+  ArgonObject *name = hashmap_lookup_GC(info->value.as_hashmap, key_hash);
+  if (!name || name->type != TYPE_STRING)
+    return NULL;
+  return name;
+}
+
 void output_err(ArErr *err) {
   Translated gc_translated = {
       UINT8_MAX,    0,  0,  0,        {-1, 0, 0}, {NULL, 0, 0},
@@ -162,6 +180,11 @@ void output_err(ArErr *err) {
   darray_armem *stack_trace = NULL;
   if (stack_trace_obj && stack_trace_obj->type == TYPE_ARRAY)
     stack_trace = stack_trace_obj->value.as_array;
+  ArgonObject *frames_obj = get_builtin_field(err->ptr, frames);
+  darray_armem *frames = NULL;
+  if (frames_obj && frames_obj->type == TYPE_ARRAY && stack_trace &&
+      frames_obj->value.as_array->size == stack_trace->size)
+    frames = frames_obj->value.as_array;
   if (stack_trace_obj && stack_trace && stack_trace->size > 1) {
     dyefg(stderr, DYE_RED);
     dye_style(stderr, DYE_STYLE_BOLD);
@@ -186,6 +209,14 @@ void output_err(ArErr *err) {
       fprintf(stderr, ":");
       dyefg(stderr, DYE_YELLOW);
       fprintf(stderr, "%" PRIu64, frame.column);
+      ArgonObject *function_name = frame_function_name(frames, i);
+      if (function_name) {
+        dyefg(stderr, DYE_GRAY);
+        fprintf(stderr, " in ");
+        dyefg(stderr, DYE_RESET);
+        fwrite(function_name->value.as_str->data, 1,
+               function_name->value.as_str->length, stderr);
+      }
       dye_style(stderr, DYE_STYLE_RESET);
       dyefg(stderr, DYE_RESET);
       fprintf(stderr, "\n");

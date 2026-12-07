@@ -1,0 +1,87 @@
+# SPDX-FileCopyrightText: 2026 William Bell
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+let failures = 0
+let check(name, got, expected) = do
+    if (got != expected) do
+        term.log("FAIL", name, got, expected)
+        failures += 1
+    else term.log("ok  ", name)
+
+let expect_error(name, type, f) = do
+    try do
+        f()
+        term.log("FAIL", name, "(no error)")
+        failures += 1
+    catch (Exception as e) do
+        check(name, e.__class__, type)
+
+# --- eval / exec in the caller's scope ---
+check("eval expression", eval("1 + 2"), 3)
+let x = 10
+check("eval sees caller variables", eval("x * 2"), 20)
+exec("let y = x + 5")
+check("exec declares in caller scope", y, 15)
+let in_function() = do
+    let local = "inside"
+    return eval("local + '!'")
+check("eval sees function locals", in_function(), "inside!")
+check("exec returns null", exec("1 + 1"), null)
+
+# --- a dictionary as custom globals ---
+let g = {a: 3}
+check("eval with globals", eval("a * 2", g), 6)
+exec("let b = a + 1\na = 100", g)
+check("exec writes globals", g.b, 4)
+check("exec assigns globals", g.a, 100)
+exec("let f(n) = n * a", g)
+check("functions defined in exec use its globals", g.f(2), 200)
+check("builtins available", eval("term", {}), term)
+let isolated = {}
+exec("let secret = 1", isolated)
+expect_error("custom globals do not leak", NameError, () = secret)
+
+# --- errors ---
+expect_error("eval rejects statements", SyntaxError, () = eval("let z = 1"))
+expect_error("eval rejects several expressions", SyntaxError, () = eval("1\n2"))
+expect_error("syntax error", SyntaxError, () = eval("1 +"))
+expect_error("name error", NameError, () = eval("not_defined"))
+expect_error("code must be a string", TypeError, () = eval(5))
+expect_error("bad scope", TypeError, () = eval("1", 5))
+
+# --- exception frames ---
+let counter = 42
+let inner(n) = do
+    let doubled = n * 2
+    for (i in 0 until 3) do
+        let in_loop = i
+        if (i == 2) return doubled.nope
+let outer(a) = inner(a + 1)
+try outer(5) catch (Exception as e) do
+    check("frames line up with stack_trace", e.frames.length, e.stack_trace.length)
+    check("innermost function name", e.frames[0].function, "inner")
+    check("caller function name", e.frames[1].function, "outer")
+    check("module frame has no function", e.frames[2].function, null)
+    check("frame line", e.frames[0].line, 59)
+    let top = e.frames[0].scope
+    check("scope type", is_instance(top, scope), true)
+    check("locals keep loop variables", string(top.locals()), string({in_loop: 2, i: 2, doubled: 12, n: 6}))
+    check("eval in a frame", eval("doubled + n + in_loop", top), 20)
+    check("globals of a frame", top.globals().counter, 42)
+    exec("doubled = 999", top)
+    check("exec in a frame", eval("doubled", top), 999)
+    check("outer locals", string(e.frames[1].scope.locals()), string({a: 5}))
+    check("module level has no locals", string(e.frames[2].scope.locals()), "{}")
+
+class Thing do
+    this.go(self) = do
+        throw ValueError("boom")
+try Thing().go() catch (Exception as e) check("method name", e.frames[0].function, "go")
+try ((n) = n.x)(1) catch (Exception as e) check("lambda name", e.frames[0].function, "anonymous")
+try exec("let = 3") catch (Exception as e) do
+    check("syntax error frame has no scope", e.frames[0].scope, null)
+    check("syntax error location kept", e.frames[0].path, "<exec>")
+
+if (failures) throw RuntimeError(`$(failures) test(s) failed`)
+term.log("all passed")

@@ -281,6 +281,43 @@ FAILED:
   return 1;
 }
 
+// Moves freshly translated code (malloc'd) into one garbage collected block
+// that the runtime can keep for as long as functions defined by it live.
+static Translated translated_to_gc(Translated translated) {
+  uint64_t path_length = strlen(translated.path) + 1;
+  char *path_alloc = ar_alloc_atomic(path_length);
+  memcpy(path_alloc, translated.path, path_length);
+  hashmap_free(translated.constants.hashmap, NULL);
+  Translated gc_translated = {translated.registerCount,
+                              translated.registerAssignment,
+                              0,
+                              0,
+                              {-1, 0, 0},
+                              {NULL, 0, 0},
+                              {NULL, 0, 0},
+                              {},
+                              {},
+                              path_alloc};
+  gc_translated.bytecode.data = ar_alloc_atomic(translated.bytecode.capacity +
+                                                translated.constants.capacity);
+  memcpy(gc_translated.bytecode.data, translated.bytecode.data,
+         translated.bytecode.capacity);
+  gc_translated.bytecode.element_size = translated.bytecode.element_size;
+  gc_translated.bytecode.size = translated.bytecode.size;
+  gc_translated.bytecode.resizable = false;
+  gc_translated.bytecode.capacity =
+      translated.bytecode.size * translated.bytecode.element_size;
+  gc_translated.constants.data =
+      gc_translated.bytecode.data + translated.bytecode.capacity;
+  memcpy(gc_translated.constants.data, translated.constants.data,
+         translated.constants.capacity);
+  gc_translated.constants.size = translated.constants.size;
+  gc_translated.constants.capacity = translated.constants.capacity;
+  free(translated.bytecode.data);
+  free(translated.constants.data);
+  return gc_translated;
+}
+
 Translated load_argon_file(char *path, ArErr *err) {
 #ifdef ARGON_DEBUG
   clock_t start, end;
@@ -478,43 +515,93 @@ Translated load_argon_file(char *path, ArErr *err) {
       }
     }
   }
-  uint64_t path_length = strlen(translated.path) + 1;
-  char *path_alloc = ar_alloc_atomic(path_length);
-  memcpy(path_alloc, translated.path, path_length);
-  hashmap_free(translated.constants.hashmap, NULL);
-  Translated gc_translated = {translated.registerCount,
-                              translated.registerAssignment,
-                              0,
-                              0,
-                              {-1, 0, 0},
-                              {NULL, 0, 0},
-                              {NULL, 0, 0},
-                              {},
-                              {},
-                              path_alloc};
-  gc_translated.bytecode.data = ar_alloc_atomic(translated.bytecode.capacity +
-                                                translated.constants.capacity);
-  memcpy(gc_translated.bytecode.data, translated.bytecode.data,
-         translated.bytecode.capacity);
-  gc_translated.bytecode.element_size = translated.bytecode.element_size;
-  gc_translated.bytecode.size = translated.bytecode.size;
-  gc_translated.bytecode.resizable = false;
-  gc_translated.bytecode.capacity =
-      translated.bytecode.size * translated.bytecode.element_size;
-  gc_translated.constants.data =
-      gc_translated.bytecode.data + translated.bytecode.capacity;
-  memcpy(gc_translated.constants.data, translated.constants.data,
-         translated.constants.capacity);
-  gc_translated.constants.size = translated.constants.size;
-  gc_translated.constants.capacity = translated.constants.capacity;
-  free(translated.bytecode.data);
-  free(translated.constants.data);
+  Translated gc_translated = translated_to_gc(translated);
 #ifdef ARGON_DEBUG
   total_time_spent = (double)(clock() - beginning) / CLOCKS_PER_SEC;
   fprintf(stderr, "total time taken loading file (%s): %f seconds\n", path,
           total_time_spent);
 #endif
   return gc_translated;
+}
+
+// Statements that are not expressions, so eval() refuses them.
+static bool is_statement(ValueType type) {
+  switch (type) {
+  case AST_DECLARATION:
+  case AST_CLASS:
+  case AST_IF:
+  case AST_WHILE:
+  case AST_FOR:
+  case AST_TRY:
+  case AST_RETURN:
+  case AST_THROW:
+  case AST_CONTINUE:
+  case AST_BREAK:
+  case AST_DELETE:
+  case AST_IMPORT:
+    return true;
+  default:
+    return false;
+  }
+}
+
+// Compiles source text (eval/exec) into bytecode in garbage collected memory.
+// `path` names the code in stack traces. With expression_only set, the source
+// must be exactly one expression.
+Translated compile_argon_source(char *path, const char *source, size_t length,
+                                bool expression_only, ArErr *err) {
+  char *content = checked_malloc(length + 1);
+  memcpy(content, source, length);
+  content[length] = '\0';
+
+  DArray tokens;
+  darray_init(&tokens, sizeof(Token));
+  LexerState lexer_state = {path, content, 0, 0, {}, -1, &tokens};
+  *err = lexer(lexer_state);
+  free(content);
+  if (is_error(err)) {
+    darray_free(&tokens, free_token);
+    return (Translated){};
+  }
+
+  DArray ast;
+  darray_init(&ast, sizeof(ParsedValue));
+  *err = parser(path, &ast, &tokens, false);
+  darray_free(&tokens, free_token);
+  if (is_error(err)) {
+    darray_free(&ast, (void (*)(void *))free_parsed);
+    return (Translated){};
+  }
+
+  if (expression_only) {
+    if (ast.size != 1) {
+      darray_free(&ast, (void (*)(void *))free_parsed);
+      *err = create_err(SyntaxError,
+                        ast.size == 0
+                            ? "eval() needs an expression, got nothing"
+                            : "eval() takes a single expression; use exec() "
+                              "to run statements");
+      return (Translated){};
+    }
+    ParsedValue *value = darray_get(&ast, 0);
+    if (is_statement(value->type)) {
+      darray_free(&ast, (void (*)(void *))free_parsed);
+      *err = create_err(SyntaxError, "eval() takes an expression, not a "
+                                     "statement; use exec() to run statements");
+      return (Translated){};
+    }
+  }
+
+  Translated translated = init_translator(path);
+  *err = translate(&translated, &ast);
+  darray_free(&ast, (void (*)(void *))free_parsed);
+  if (is_error(err)) {
+    darray_free(&translated.bytecode, NULL);
+    free(translated.constants.data);
+    hashmap_free(translated.constants.hashmap, NULL);
+    return (Translated){};
+  }
+  return translated_to_gc(translated);
 }
 typedef struct {
   const char *pre;
@@ -702,6 +789,7 @@ Stack *ar_import(char *current_directory, char *path_relative, ArErr *err,
   Stack *main_scope = create_scope(program_scope
                                    //, true
   );
+  main_scope->is_global = true;
   runtime(translated, state, main_scope, err);
   if (is_error(err)) {
     hashmap_insert_GC(importing_hash_table, hash, NULL, (void *)NULL, 0);

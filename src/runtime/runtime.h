@@ -61,6 +61,8 @@ typedef struct RuntimeState {
   hashmap_GC *load_number_cache;
   char *path;
   uint16_t c_depth;
+  // The function this frame is running, or NULL for module level code.
+  ArgonObject *function;
 } RuntimeState;
 
 typedef struct StackFrame {

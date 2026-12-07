@@ -6,9 +6,18 @@ import "file" as file
 
 let __process__ = load_native_code(path.resolve(program.file.directory,"native","bin","subprocess"+platform.lib_ext))
 
+# env adds to (or overrides) the environment the child inherits.
+let __env_entries__(env) = do
+  let entries = []
+  for ([name, value] in env) do
+    name = string(name)
+    if (name == "" || "=" in name) throw ValueError(`invalid environment variable name: '$(name)'`)
+    entries.append(name + "=" + string(value))
+  return entries
+
 class Process do
   this.__init__(self, args, stdin=file.stdin, stdout=file.stdout, stderr=file.stderr, env={}, cwd=null) = do
-    self.__process = __process__.process_start(args, stdin._handle, stdout._handle, stderr._handle, cwd)
+    self.__process = __process__.process_start(args, stdin._handle, stdout._handle, stderr._handle, cwd, __env_entries__(env))
     self.exit_code = null
   this.wait(self) = do
     return self.exit_code = __process__.process_wait(self.__process)

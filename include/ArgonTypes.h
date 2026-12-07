@@ -34,6 +34,7 @@ typedef enum ArgonType {
   TYPE_TUPLE_ITERATOR,
   TYPE_DICTIONARY_ITERATOR,
   TYPE_SLICE,
+  TYPE_SCOPE,
 } ArgonType;
 
 #ifdef __cplusplus
