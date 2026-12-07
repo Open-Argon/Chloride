@@ -189,12 +189,22 @@ ParsedValueReturn parse_token_full(char *file, DArray *tokens, size_t *index,
       return output;
     }
     size_t temp_index = *index;
-    skip_newlines_and_indents(tokens, index);
+    bool new_line = skip_newlines_and_indents(tokens, index) > 0;
     if ((*index)>=tokens->size) {
       *index = temp_index;
       break;
     }
     token = darray_get(tokens, *index);
+    // `.` and operators may continue an expression on the next line, but a
+    // call, an index or a tagged template must start on the same line:
+    // otherwise `(...)`, `[...]` or a template on a line of its own would
+    // be applied to the line before it
+    if (new_line && (token->type == TOKEN_LPAREN ||
+                     token->type == TOKEN_LBRACKET ||
+                     token->type == TOKEN_TEMPLATE_START)) {
+      *index = temp_index;
+      break;
+    }
     switch (token->type) {
     case TOKEN_CARET_ASSIGN:
     case TOKEN_STAR_ASSIGN:
