@@ -144,7 +144,63 @@ ARGON_METHOD(ARGON_BUFFER_TYPE, __getitem__, {
   if (index >= (int64_t)self.size || index < 0) {
     return api->throw_argon_error(err, IndexError, "index out of range");
   }
-  return api->i64_to_argon(((char *)self.data)[index]);
+  return api->i64_to_argon(((unsigned char *)self.data)[index]);
+})
+
+// buffer.to_hex() -> lowercase hex string, two characters per byte
+ARGON_METHOD(ARGON_BUFFER_TYPE, to_hex, {
+  (void)state;
+  if (api->fix_to_arg_size(1, argc, err))
+    return api->ARGON_NULL;
+  struct buffer self = api->argon_buffer_to_buffer(argv[0], err);
+  if (api->is_error(err))
+    return api->ARGON_NULL;
+
+  static const char digits[] = "0123456789abcdef";
+  char *out = ar_alloc(self.size * 2 + 1);
+  const unsigned char *data = self.data;
+  for (size_t i = 0; i < self.size; i++) {
+    out[i * 2] = digits[data[i] >> 4];
+    out[i * 2 + 1] = digits[data[i] & 0x0f];
+  }
+  return api->string_to_argon((struct string){out, self.size * 2});
+})
+
+static int hex_value(char c) {
+  if (c >= '0' && c <= '9')
+    return c - '0';
+  if (c >= 'a' && c <= 'f')
+    return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F')
+    return c - 'A' + 10;
+  return -1;
+}
+
+// buffer.from_hex(string) -> buffer. Accepts upper or lower case.
+ARGON_METHOD(ARGON_BUFFER_TYPE, from_hex, {
+  (void)state;
+  if (api->fix_to_arg_size(1, argc, err))
+    return api->ARGON_NULL;
+  struct string str = api->argon_to_string(argv[0], err);
+  if (api->is_error(err))
+    return api->ARGON_NULL;
+  if (str.length % 2 != 0)
+    return api->throw_argon_error(
+        err, ValueError, "hex string must have an even length, got %" PRIu64,
+        (uint64_t)str.length);
+
+  ArgonObject *buffer_object = create_ARGON_BUFFER_object(str.length / 2);
+  unsigned char *out = buffer_object->value.as_buffer->data;
+  for (size_t i = 0; i < str.length; i += 2) {
+    int hi = hex_value(str.data[i]);
+    int lo = hex_value(str.data[i + 1]);
+    if (hi < 0 || lo < 0)
+      return api->throw_argon_error(
+          err, ValueError, "invalid hex character at position %" PRIu64,
+          (uint64_t)(hi < 0 ? i : i + 1));
+    out[i / 2] = (unsigned char)(hi << 4 | lo);
+  }
+  return buffer_object;
 })
 
 ARGON_METHOD(ARGON_BUFFER_TYPE, partition, {
@@ -287,6 +343,8 @@ void create_ARGON_BUFFER_TYPE() {
   MOUNT_ARGON_METHOD(ARGON_BUFFER_TYPE, of_size)
   MOUNT_ARGON_METHOD(ARGON_BUFFER_TYPE, from_string)
   MOUNT_ARGON_METHOD(ARGON_BUFFER_TYPE, to_string)
+  MOUNT_ARGON_METHOD(ARGON_BUFFER_TYPE, to_hex)
+  MOUNT_ARGON_METHOD(ARGON_BUFFER_TYPE, from_hex)
   MOUNT_ARGON_METHOD(ARGON_BUFFER_TYPE, extend)
   MOUNT_ARGON_METHOD(ARGON_BUFFER_TYPE, get_length)
   MOUNT_ARGON_METHOD(ARGON_BUFFER_TYPE, set_length)

@@ -94,7 +94,9 @@
   X(starts_with)                                                               \
   X(ends_with)                                                                 \
   X(from_byte)                                                                 \
-  X(to_byte)
+  X(to_byte)                                                                   \
+  X(to_hex)                                                                    \
+  X(from_hex)
 
 typedef enum {
 #define X(name) name,

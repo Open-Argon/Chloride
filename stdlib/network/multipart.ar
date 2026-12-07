@@ -34,14 +34,8 @@ let __CRLF__ = buffer.from_string("\r\n")
 # uses in http.ar, for similar memory/throughput tradeoffs.
 let __DEFAULT_CHUNK_SIZE__ = 65536
 
-let __rand_hex__(n) = do
-    let alphabet = "0123456789abcdef"
-    let out = ""
-    for (i in 0 until n) out += alphabet[random.int(0, 15)]
-    return out
-
 let __make_boundary__() = do
-    return "----ArBoundary" + __rand_hex__(24)
+    return "----ArBoundary" + random.token_hex(12)
 
 let __guess_content_type__(filename) = do
     let ext = filename.lower()

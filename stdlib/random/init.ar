@@ -6,19 +6,56 @@ import "path" as path
 
 let __rand__ = load_native_code(path.resolve(program.file.directory,"native","bin","random"+platform.lib_ext))
 
-class Random do
-  this.__init__(self, seed) = do
+let __check_int__(name, n) = do
+  if (!is_instance(n, number) || n != maths.int(n)) do
+    throw ValueError(`$(name) must be an integer, got $(n)`)
+
+# Methods shared by every generator. Subclasses provide random(),
+# _below(n) (a uniform integer in [0, n)) and bytes(n).
+class __RandomBase__ do
+  # a random number in [start, end)
+  this.range(self, start, end) = do
+    return start + self.random()*(end-start)
+  # a random integer in [start, end), without bias
+  this.int(self, start, end) = do
+    __check_int__("start", start)
+    __check_int__("end", end)
+    if (end <= start) do
+      throw ValueError(`int() needs end > start, got [$(start), $(end))`)
+    return start + self._below(end-start)
+  this.choice(self, arr) = do
+    if (arr.length == 0) throw IndexError("cannot choose from an empty sequence")
+    return arr[self._below(arr.length)]
+  # n random bytes encoded as a hex string (2n characters)
+  this.token_hex(self, n=32) = do
+    return self.bytes(n).to_hex()
+
+# Unpredictable generator backed by the operating system's cryptographically
+# secure random number generator. Safe for tokens, keys, salts and session
+# ids, and safe to share between threads. It cannot be seeded.
+class SystemRandom(__RandomBase__) do
+  this.random(self) = do
+    return __rand__.random_secure_number()
+  this._below(self, n) = do
+    return __rand__.random_secure_below(n)
+  this.bytes(self, n) = do
+    return __rand__.random_bytes(n)
+
+# Deterministic PCG32 generator: the same seed always gives the same sequence,
+# which is useful for simulations, games and tests. NOT secure: its output can
+# be predicted, so never use it for tokens, keys or passwords. An instance is
+# not thread-safe; give each thread its own.
+class Random(__RandomBase__) do
+  this.__init__(self, seed?) = do
+    if (seed == null) seed = __rand__.random_os_seed()
+    __check_int__("seed", seed)
     self.__state__ = __rand__.random_seed(seed)
   this.random(self) = do
     return __rand__.random_next_number(self.__state__)
-  # a random number in [start, end)
-  this.range(self,start,end) = do
-    return start + self.random()*(end-start)
-  # a random integer in [start, end)
-  this.int(self,start, end) = do
-    return maths.floor(self.range(start,end))
-  this.choice(self, arr) = do
-    return arr[self.int(0,arr.length)]
-  
+  this._below(self, n) = do
+    return __rand__.random_next_below(self.__state__, n)
+  this.bytes(self, n) = do
+    return __rand__.random_next_bytes(self.__state__, n)
 
-let random = Random(__rand__.random_os_seed())
+# The default generator is the secure one.
+let random = SystemRandom()

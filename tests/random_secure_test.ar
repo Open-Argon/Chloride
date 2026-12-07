@@ -1,0 +1,60 @@
+# SPDX-FileCopyrightText: 2026 William Bell
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+import "random" expose random, Random, SystemRandom
+
+let failures = 0
+let check(name, cond) = do
+    if (!cond) do
+        term.log("FAIL", name)
+        failures += 1
+    else term.log("ok  ", name)
+
+let expect_error(name, f) = do
+    try do
+        f()
+        term.log("FAIL", name, "(no error)")
+        failures += 1
+    catch do
+        term.log("ok  ", name)
+
+# default generator is the secure one
+check("default is SystemRandom", is_instance(random, SystemRandom))
+let r = random.random()
+check("random() in [0,1)", r >= 0 && r < 1)
+
+# int(start, end) covers every value in [start, end) and nothing else
+let counts = [0, 0, 0, 0, 0, 0]
+for (i in 0 until 60000) counts[random.int(0, 6)] += 1
+let ok = true
+for (c in counts) if (c < 9000 || c > 11000) ok = false
+check(`int(0,6) uniform $(counts)`, ok)
+check("int(5,6) == 5", random.int(5, 6) == 5)
+let neg = random.int(-3, -1)
+check("int(-3,-1) in range", neg == -3 || neg == -2)
+
+check("choice", random.choice(["a"]) == "a")
+check("bytes", random.bytes(64).length == 64)
+check("token_hex", random.token_hex(8).length == 16)
+check("token_hex unique", random.token_hex() != random.token_hex())
+
+# seeded Random is reproducible
+let a = Random(42)
+let b = Random(42)
+let same = true
+for (i in 0 until 100) if (a.random() != b.random()) same = false
+check("seeded sequence reproducible", same)
+check("seeded int reproducible", Random(7).int(0, 1000000) == Random(7).int(0, 1000000))
+check("seeded bytes reproducible", Random(7).bytes(9).to_hex() == Random(7).bytes(9).to_hex())
+check("different seeds differ", Random(1).random() != Random(2).random())
+check("unseeded Random works", Random().int(0, 10) < 10)
+
+expect_error("int empty range", ()=random.int(5, 5))
+expect_error("int non-integer", ()=random.int(0, 2.5))
+expect_error("choice empty", ()=random.choice([]))
+expect_error("bytes negative", ()=random.bytes(-1))
+expect_error("seed non-integer", ()=Random(1.5))
+
+if (failures) throw RuntimeError(`$(failures) test(s) failed`)
+term.log("all passed")

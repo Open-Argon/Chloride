@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: 2026 William Bell
+#
+# SPDX-License-Identifier: LGPL-3.0-or-later
+import "../random" as __random__
+import "path" as path
+
+let __crypto__ = load_native_code(path.resolve(program.file.directory,"native","bin","crypto"+platform.lib_ext))
+
+# SHA-256 digest of a buffer or string, as a 32 byte buffer.
+let sha256(data) = do
+    return __crypto__.crypto_sha256(data)
+
+# HMAC-SHA256 of message under key (each a buffer or string), as a 32 byte
+# buffer. Use it to sign data so tampering can be detected.
+let hmac_sha256(key, message) = do
+    return __crypto__.crypto_hmac_sha256(key, message)
+
+# Compares two buffers or strings in time that does not depend on their
+# contents. Use it whenever checking a secret, token or signature, since ==
+# returns early and can leak how much of a guess was correct.
+let compare_digest(a, b) = do
+    return __crypto__.crypto_compare_digest(a, b)
+
+# n bytes from the operating system's secure random number generator.
+let random_bytes(n) = do
+    return __random__.random.bytes(n)
+
+# A secure random token of n bytes, as a hex string of 2n characters.
+let token_hex(n=32) = do
+    return __random__.random.token_hex(n)
