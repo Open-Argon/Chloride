@@ -25,6 +25,12 @@ class HTTPError(Exception) null
 
 let TLS_SUPPORTED = __net__.tls_supported()
 
+# WebSocket (RFC 6455) building blocks, for servers that implement the
+# protocol. The Sec-WebSocket-Accept value for a client's Sec-WebSocket-Key:
+let websocket_accept_key(key) = __net__.websocket_accept(key)
+# data XORed with a 4 byte mask (masking and unmasking are the same):
+let websocket_mask(data, mask) = __net__.websocket_mask(data, mask)
+
 class tcp_connection do
   # address and port are the other end's, when known
   this.__init__(self,socket_id, address=null, port=null) = do

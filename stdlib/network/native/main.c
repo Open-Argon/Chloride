@@ -324,6 +324,160 @@ ARGON_FUNCTION(net_set_opt, {
   return api->i64_to_argon(net_set_opt(sock, (int)opt, (int)value));
 })
 
+/* ---------------------------------------------------------------------
+   WebSocket helpers (RFC 6455)
+   --------------------------------------------------------------------- */
+
+/* SHA-1, only for the WebSocket handshake (which requires it). */
+struct ws_sha1 {
+  uint32_t h[5];
+  uint64_t length;
+  unsigned char block[64];
+  size_t used;
+};
+
+#define WS_ROL(v, n) (((v) << (n)) | ((v) >> (32 - (n))))
+
+static void ws_sha1_block(struct ws_sha1 *c, const unsigned char *p) {
+  uint32_t w[80];
+  for (int i = 0; i < 16; i++)
+    w[i] = (uint32_t)p[i * 4] << 24 | (uint32_t)p[i * 4 + 1] << 16 |
+           (uint32_t)p[i * 4 + 2] << 8 | (uint32_t)p[i * 4 + 3];
+  for (int i = 16; i < 80; i++)
+    w[i] = WS_ROL(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+  uint32_t a = c->h[0], b = c->h[1], cc = c->h[2], d = c->h[3], e = c->h[4];
+  for (int i = 0; i < 80; i++) {
+    uint32_t f, k;
+    if (i < 20) {
+      f = (b & cc) | (~b & d);
+      k = 0x5A827999;
+    } else if (i < 40) {
+      f = b ^ cc ^ d;
+      k = 0x6ED9EBA1;
+    } else if (i < 60) {
+      f = (b & cc) | (b & d) | (cc & d);
+      k = 0x8F1BBCDC;
+    } else {
+      f = b ^ cc ^ d;
+      k = 0xCA62C1D6;
+    }
+    uint32_t t = WS_ROL(a, 5) + f + e + k + w[i];
+    e = d;
+    d = cc;
+    cc = WS_ROL(b, 30);
+    b = a;
+    a = t;
+  }
+  c->h[0] += a;
+  c->h[1] += b;
+  c->h[2] += cc;
+  c->h[3] += d;
+  c->h[4] += e;
+}
+
+static void ws_sha1_update(struct ws_sha1 *c, const unsigned char *data,
+                           size_t n) {
+  c->length += n;
+  while (n--) {
+    c->block[c->used++] = *data++;
+    if (c->used == 64) {
+      ws_sha1_block(c, c->block);
+      c->used = 0;
+    }
+  }
+}
+
+static void ws_sha1(const unsigned char *data, size_t n,
+                    unsigned char out[20]) {
+  struct ws_sha1 c = {{0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476,
+                       0xC3D2E1F0},
+                      0,
+                      {0},
+                      0};
+  ws_sha1_update(&c, data, n);
+  uint64_t bits = c.length * 8;
+  unsigned char pad = 0x80;
+  ws_sha1_update(&c, &pad, 1);
+  unsigned char zero = 0;
+  while (c.used != 56)
+    ws_sha1_update(&c, &zero, 1);
+  unsigned char len[8];
+  for (int i = 0; i < 8; i++)
+    len[i] = (unsigned char)(bits >> (56 - 8 * i));
+  ws_sha1_update(&c, len, 8);
+  for (int i = 0; i < 5; i++) {
+    out[i * 4] = (unsigned char)(c.h[i] >> 24);
+    out[i * 4 + 1] = (unsigned char)(c.h[i] >> 16);
+    out[i * 4 + 2] = (unsigned char)(c.h[i] >> 8);
+    out[i * 4 + 3] = (unsigned char)c.h[i];
+  }
+}
+
+static const char ws_base64_chars[] =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+// websocket_accept(key) -> the Sec-WebSocket-Accept value for a client's
+// Sec-WebSocket-Key
+ARGON_FUNCTION(websocket_accept, {
+  (void)state;
+  if (api->fix_to_arg_size(1, argc, err))
+    return api->ARGON_NULL;
+  struct string key = api->argon_to_string(argv[0], err);
+  if (api->is_error(err))
+    return api->ARGON_NULL;
+  static const char guid[] = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+  if (key.length > 256)
+    return api->throw_argon_error(err, api->TypeError,
+                                  "WebSocket key too long");
+  unsigned char input[256 + sizeof(guid)];
+  memcpy(input, key.data, key.length);
+  memcpy(input + key.length, guid, sizeof(guid) - 1);
+  unsigned char digest[20];
+  ws_sha1(input, key.length + sizeof(guid) - 1, digest);
+  char out[29];
+  int o = 0;
+  for (int i = 0; i < 20; i += 3) {
+    uint32_t v = (uint32_t)digest[i] << 16;
+    if (i + 1 < 20)
+      v |= (uint32_t)digest[i + 1] << 8;
+    if (i + 2 < 20)
+      v |= digest[i + 2];
+    out[o++] = ws_base64_chars[(v >> 18) & 63];
+    out[o++] = ws_base64_chars[(v >> 12) & 63];
+    out[o++] = i + 1 < 20 ? ws_base64_chars[(v >> 6) & 63] : '=';
+    out[o++] = i + 2 < 20 ? ws_base64_chars[v & 63] : '=';
+  }
+  out[o] = '\0';
+  return ARGON_STRING_FROM_C_STRING(out);
+})
+
+// websocket_mask(data, mask) -> a copy of data XORed with the 4 byte mask
+// (masking and unmasking are the same operation)
+ARGON_FUNCTION(websocket_mask, {
+  (void)state;
+  if (api->fix_to_arg_size(2, argc, err))
+    return api->ARGON_NULL;
+  struct buffer data = api->argon_buffer_to_buffer(argv[0], err);
+  if (api->is_error(err))
+    return api->ARGON_NULL;
+  struct buffer mask = api->argon_buffer_to_buffer(argv[1], err);
+  if (api->is_error(err))
+    return api->ARGON_NULL;
+  if (mask.size != 4)
+    return api->throw_argon_error(err, api->TypeError,
+                                  "the mask must be 4 bytes");
+  ArgonObject *result = api->create_argon_buffer(data.size);
+  struct buffer out = api->argon_buffer_to_buffer(result, err);
+  if (api->is_error(err))
+    return api->ARGON_NULL;
+  const unsigned char *in = data.data;
+  const unsigned char *m = mask.data;
+  unsigned char *o = out.data;
+  for (size_t i = 0; i < data.size; i++)
+    o[i] = in[i] ^ m[i & 3];
+  return result;
+})
+
 #ifndef NET_WITHOUT_TLS
 
 ARGON_FUNCTION(tls_connect, {
@@ -522,6 +676,8 @@ void argon_module_init(ArgonState *vm, ArgonNativeAPI *api, ArgonError *err,
   REGISTER_ARGON_FUNCTION(net_poll)
   REGISTER_ARGON_FUNCTION(net_peek)
   REGISTER_ARGON_FUNCTION(net_set_opt)
+  REGISTER_ARGON_FUNCTION(websocket_accept)
+  REGISTER_ARGON_FUNCTION(websocket_mask)
   REGISTER_ARGON_FUNCTION(tls_supported)
 #ifndef NET_WITHOUT_TLS
   REGISTER_ARGON_FUNCTION(tls_connect)

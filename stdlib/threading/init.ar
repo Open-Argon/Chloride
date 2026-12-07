@@ -38,6 +38,37 @@ class Thread do
 
 let get_id = __threading__.Get_thread_id
 
+# A mutual exclusion lock: only one thread at a time can hold it.
+#
+#   let lock = threading.Lock()
+#   lock.run(() = do
+#     ...   # only one thread runs this at once
+#   )
+#
+# run() releases the lock even if the function throws. acquire() and
+# release() are there for when that does not fit.
+class Lock do
+  this.__init__(self) = do
+    self.__lock__ = __threading__.Lock_create()
+
+  # Waits until the lock is free, then takes it.
+  this.acquire(self) = do
+    __threading__.Lock_acquire(self.__lock__)
+
+  this.release(self) = do
+    __threading__.Lock_release(self.__lock__)
+
+  # Runs function() while holding the lock and returns its result.
+  this.run(self, function) = do
+    self.acquire()
+    let result
+    try result = function()
+    catch (Exception as e) do
+      self.release()
+      throw e
+    self.release()
+    return result
+
 class Local do
   this.__init__(self) = do
     object.__setattr__(self,"__maps__", {})

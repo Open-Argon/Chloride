@@ -34,6 +34,7 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 typedef enum thread_state { UNCHANGED, JOINED, DETACHED } allocation_status;
 
@@ -194,7 +195,64 @@ ARGON_FUNCTION(Get_thread_id, {
   return api->i64_to_argon(mt_thread_current_id());
 })
 
+/* Locks: a buffer holding a pointer to a mutex. Locks live as long as the
+   program (they are small and normally created once), so they are never
+   destroyed. */
+static mt_mutex_t *lock_from(ArgonNativeAPI *api, ArgonObject *object,
+                             ArgonError *err) {
+  struct buffer buf = api->argon_buffer_to_buffer(object, err);
+  if (api->is_error(err))
+    return NULL;
+  if (buf.size != sizeof(mt_mutex_t *)) {
+    api->throw_argon_error(err, api->TypeError, "Invalid Lock object");
+    return NULL;
+  }
+  return *(mt_mutex_t **)buf.data;
+}
+
+ARGON_FUNCTION(Lock_create, {
+  (void)argv;
+  (void)state;
+  if (api->fix_to_arg_size(0, argc, err))
+    return api->ARGON_NULL;
+  mt_mutex_t *mutex = mt_mutex_create();
+  if (!mutex)
+    return api->throw_argon_error(err, api->RuntimeError,
+                                  "Failed to create lock");
+  ArgonObject *object = api->create_argon_buffer(sizeof(mt_mutex_t *));
+  struct buffer buf = api->argon_buffer_to_buffer(object, err);
+  if (api->is_error(err))
+    return api->ARGON_NULL;
+  memcpy(buf.data, &mutex, sizeof(mutex));
+  return object;
+})
+
+ARGON_FUNCTION(Lock_acquire, {
+  (void)state;
+  if (api->fix_to_arg_size(1, argc, err))
+    return api->ARGON_NULL;
+  mt_mutex_t *mutex = lock_from(api, argv[0], err);
+  if (!mutex)
+    return api->ARGON_NULL;
+  mt_mutex_lock(mutex);
+  return api->ARGON_NULL;
+})
+
+ARGON_FUNCTION(Lock_release, {
+  (void)state;
+  if (api->fix_to_arg_size(1, argc, err))
+    return api->ARGON_NULL;
+  mt_mutex_t *mutex = lock_from(api, argv[0], err);
+  if (!mutex)
+    return api->ARGON_NULL;
+  mt_mutex_unlock(mutex);
+  return api->ARGON_NULL;
+})
+
 INIT_ARGON_MODULE({
+  REGISTER_ARGON_FUNCTION(Lock_create)
+  REGISTER_ARGON_FUNCTION(Lock_acquire)
+  REGISTER_ARGON_FUNCTION(Lock_release)
   REGISTER_ARGON_FUNCTION(Thread)
   REGISTER_ARGON_FUNCTION(Join)
   REGISTER_ARGON_FUNCTION(Detach)
