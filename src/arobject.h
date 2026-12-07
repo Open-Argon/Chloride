@@ -142,6 +142,20 @@ struct break_or_return_jump {
   uint64_t scope_depth;
 };
 
+// A `with` block being translated: a jump out of its body (return, break,
+// continue) calls the exit function on the way. Depths are those outside the
+// block, before its exception catcher and scope.
+struct with_block {
+  struct with_block *parent;
+  uint8_t object_register;
+  uint8_t spare_register;
+  uint64_t exception_handler_depth;
+  uint64_t scope_depth;
+  int64_t line;
+  int64_t column;
+  int64_t length;
+};
+
 typedef struct {
   uint8_t registerCount;
   uint8_t registerAssignment;
@@ -153,6 +167,7 @@ typedef struct {
   DArray bytecode;
   ConstantArena constants;
   char *path;
+  struct with_block *with_block; // innermost, or NULL
 } Translated;
 
 struct string_struct {

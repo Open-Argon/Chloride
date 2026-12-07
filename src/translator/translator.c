@@ -35,6 +35,7 @@
 #include "string/string.h"
 #include "try/try.h"
 #include "while/while.h"
+#include "with/with.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -104,6 +105,7 @@ Translated init_translator(char *path) {
   translated.continue_jump.pos = -1;
   translated.return_jump.positions = NULL;
   translated.break_jump.positions = NULL;
+  translated.with_block = NULL;
   darray_init(&translated.bytecode, sizeof(uint8_t));
   arena_init(&translated.constants);
   return translated;
@@ -178,6 +180,9 @@ size_t translate_parsed(Translated *translated, ParsedValue *parsedValue,
   case AST_TRY:
     return translate_parsed_try(translated, (ParsedTry *)parsedValue->data,
                                 err);
+  case AST_WITH:
+    return translate_parsed_with(translated, (ParsedWith *)parsedValue->data,
+                                 err);
   case AST_WHILE:
     return translate_parsed_while(translated, (ParsedWhile *)parsedValue->data,
                                   err);
@@ -378,4 +383,68 @@ ArErr translate(Translated *translated, DArray *ast) {
     }
   }
   return err;
+}
+void translate_with_exit(Translated *translated, struct with_block *block,
+                         int error_register) {
+  push_instruction_byte(translated, OP_LOAD_WITH_EXIT_FUNCTION);
+  push_instruction_byte(translated, OP_INIT_CALL);
+  push_instruction_code(translated, 2);
+
+  push_instruction_byte(translated, OP_COPY_TO_REGISTER);
+  push_instruction_byte(translated, block->object_register);
+  push_instruction_byte(translated, 0);
+  push_instruction_byte(translated, OP_INSERT_ARG);
+  push_instruction_code(translated, 0);
+
+  if (error_register < 0) {
+    push_instruction_byte(translated, OP_LOAD_NULL);
+    push_instruction_byte(translated, 0);
+  } else {
+    push_instruction_byte(translated, OP_COPY_TO_REGISTER);
+    push_instruction_byte(translated, (uint8_t)error_register);
+    push_instruction_byte(translated, 0);
+  }
+  push_instruction_byte(translated, OP_INSERT_ARG);
+  push_instruction_code(translated, 1);
+
+  push_instruction_byte(translated, OP_SOURCE_LOCATION);
+  push_instruction_code(translated, block->line);
+  push_instruction_code(translated, block->column);
+  push_instruction_code(translated, block->length);
+  push_instruction_byte(translated, OP_CALL);
+}
+
+size_t translate_jump_unwind(Translated *translated, uint64_t scope_depth,
+                             uint64_t exception_handler_depth,
+                             bool keep_result) {
+  size_t first = translated->bytecode.size;
+  uint64_t scopes = translated->scope_depth;
+  uint64_t handlers = translated->exception_handler_depth;
+
+  // A with block is left if it is inside the target: its catcher is above
+  // the target's depth.
+  for (struct with_block *block = translated->with_block;
+       block && block->exception_handler_depth >= exception_handler_depth;
+       block = block->parent) {
+    for (; scopes > block->scope_depth; scopes--)
+      push_instruction_byte(translated, OP_POP_SCOPE);
+    for (; handlers > block->exception_handler_depth; handlers--)
+      push_instruction_byte(translated, OP_EXCEPTION_CATCHER_POP);
+    if (keep_result) {
+      push_instruction_byte(translated, OP_COPY_TO_REGISTER);
+      push_instruction_byte(translated, 0);
+      push_instruction_byte(translated, block->spare_register);
+    }
+    translate_with_exit(translated, block, -1);
+    if (keep_result) {
+      push_instruction_byte(translated, OP_COPY_TO_REGISTER);
+      push_instruction_byte(translated, block->spare_register);
+      push_instruction_byte(translated, 0);
+    }
+  }
+  for (; scopes > scope_depth; scopes--)
+    push_instruction_byte(translated, OP_POP_SCOPE);
+  for (; handlers > exception_handler_depth; handlers--)
+    push_instruction_byte(translated, OP_EXCEPTION_CATCHER_POP);
+  return first;
 }

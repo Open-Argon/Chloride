@@ -72,6 +72,7 @@ typedef enum {
   TOKEN_TRY,
   TOKEN_CATCH,
   TOKEN_THROW,
+  TOKEN_WITH,
 
   // parentheses, brackets, and braces
   TOKEN_LPAREN,   // (

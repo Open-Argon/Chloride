@@ -91,6 +91,7 @@ ESCAPE      \\(.|\n)
 "try"               { return TOKEN_TRY; }
 "catch"             { return TOKEN_CATCH; }
 "throw"             { return TOKEN_THROW; }
+"with"              { return TOKEN_WITH; }
 
 "(" {
     GET_STATE

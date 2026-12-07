@@ -67,7 +67,8 @@ typedef enum {
   AST_NEGATION,
   AST_IMPORT,
   AST_RANGE,
-  AST_TRY
+  AST_TRY,
+  AST_WITH
 } ValueType;
 
 typedef struct {

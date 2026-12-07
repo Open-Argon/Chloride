@@ -18,17 +18,10 @@ size_t translate_parsed_return(Translated *translated,
     return 0;
   }
   size_t first = translate_parsed(translated, parsedReturn->value, err);
-  uint64_t i;
-  for (i = 0;
-       i < (translated->scope_depth - translated->return_jump.scope_depth);
-       i++) {
-    push_instruction_byte(translated, OP_POP_SCOPE);
-  }
-  for (i = 0;
-       i < (translated->exception_handler_depth - translated->return_jump.exception_handler_depth);
-       i++) {
-    push_instruction_byte(translated, OP_EXCEPTION_CATCHER_POP);
-  }
+  if (is_error(err))
+    return first;
+  translate_jump_unwind(translated, translated->return_jump.scope_depth,
+                        translated->return_jump.exception_handler_depth, true);
   push_instruction_byte(translated, OP_JUMP);
   size_t return_up = push_instruction_code(translated, 0);
   darray_push(translated->return_jump.positions, &return_up);

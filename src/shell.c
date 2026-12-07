@@ -98,7 +98,8 @@ int execute_code(char *context, char *path, Stack *scope,
                            {NULL, 0, 0},
                            {},
                            {},
-                           __translated.path};
+                           __translated.path,
+                              NULL};
   translated.bytecode.data = ar_alloc(__translated.bytecode.capacity);
   memcpy(translated.bytecode.data, __translated.bytecode.data,
          __translated.bytecode.capacity);

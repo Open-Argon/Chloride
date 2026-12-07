@@ -39,6 +39,7 @@
 #include "throw/throw.h"
 #include "trycatch/trycatch.h"
 #include "while/while.h"
+#include "with/with.h"
 #include <gmp.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -86,6 +87,8 @@ ParsedValueReturn parse_token_full(char *file, DArray *tokens, size_t *index,
       return parse_if(file, tokens, index);
     case TOKEN_TRY:
       return parse_try(file, tokens, index);
+    case TOKEN_WITH:
+      return parse_with(file, tokens, index);
     case TOKEN_WHILE:
       return parse_while(file, tokens, index);
     case TOKEN_FOREVER:
@@ -335,6 +338,9 @@ void free_parsed(ParsedValue *ptr) {
     break;
   case AST_TRY:
     free_parsed_try(parsed);
+    break;
+  case AST_WITH:
+    free_parsed_with(parsed);
     break;
   case AST_WHILE:
     free_parsed_while(parsed);

@@ -37,11 +37,13 @@ size_t translate_parsed_function(Translated *translated,
   struct break_or_return_jump old_break_jump = translated->break_jump;
   uint64_t old_scope_depth = translated->scope_depth;
   uint64_t old_exception_handler_depth = translated->exception_handler_depth;
+  struct with_block *old_with_block = translated->with_block;
 
   translated->return_jump = (struct break_or_return_jump){0};
   translated->break_jump = (struct break_or_return_jump){0};
   translated->scope_depth = 0;
   translated->exception_handler_depth = 0;
+  translated->with_block = NULL;
 
   translated->registerAssignment = 1;
   darray_init(&translated->bytecode, sizeof(uint8_t));
@@ -59,6 +61,7 @@ size_t translate_parsed_function(Translated *translated,
   translated->break_jump = old_break_jump;
   translated->scope_depth = old_scope_depth;
   translated->exception_handler_depth = old_exception_handler_depth;
+  translated->with_block = old_with_block;
 
   size_t start = push_instruction_byte(translated, OP_LOAD_FUNCTION);
   size_t offset = arena_push(&translated->constants, parsedFunction->name,

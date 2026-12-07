@@ -156,6 +156,7 @@ Stack *Global_Scope = NULL;
 ArgonObject *ADDITION_FUNCTION;
 ArgonObject *SUBTRACTION_FUNCTION;
 ArgonObject *IS_INSTANCE;
+ArgonObject *WITH_EXIT;
 ArgonObject *MULTIPLY_FUNCTION;
 ArgonObject *EXPONENT_FUNCTION;
 ArgonObject *DIVIDE_FUNCTION;
@@ -1131,6 +1132,44 @@ ARGON_FUNCTION(ARGON_is_instance, {
   return is_instance(argv[0], argv[1]) ? ARGON_TRUE : ARGON_FALSE;
 })
 
+// The end of a with block: exit(object, error), error being the exception
+// that ended the block, or null. With an exception, calls object.error(e) if
+// the object has an error method, then object.close() if it has a close
+// method, even if error() threw. An exception from error() wins over one from
+// close().
+ARGON_FUNCTION(ARGON_with_exit, {
+  (void)api;
+  if (argc != 2) {
+    *err = create_err(RuntimeError,
+                      "with exit expects 2 arguments, got %" PRIu64, argc);
+    return ARGON_NULL;
+  }
+  static uint64_t error_hash = 0, close_hash = 0;
+  if (!error_hash) {
+    error_hash = siphash64_bytes("error", 5, siphash_key_fixed);
+    close_hash = siphash64_bytes("close", 5, siphash_key_fixed);
+  }
+  ArgonObject *target = argv[0];
+  ArgonObject *exception = argv[1];
+
+  ArErr error_err = no_err;
+  if (exception != ARGON_NULL) {
+    ArgonObject *on_error =
+        get_field_l(target, "error", error_hash, 5, true, false);
+    if (on_error)
+      argon_call(on_error, 1, (ArgonObject *[]){exception}, NULL, &error_err,
+                 state);
+  }
+
+  ArgonObject *close = get_field_l(target, "close", close_hash, 5, true, false);
+  if (close)
+    argon_call(close, 0, NULL, NULL, err, state);
+
+  if (is_error(&error_err))
+    *err = error_err;
+  return ARGON_NULL;
+})
+
 void bootstrap_types() {
   BASE_CLASS = new_class();
   ARGON_TYPE_TYPE = new_class();
@@ -1336,6 +1375,8 @@ void bootstrap_globals() {
   IS_INSTANCE =
       create_argon_native_function("is_instance", ARGON_FUNC_ARGON_is_instance);
   add_to_scope(Global_Scope, "is_instance", IS_INSTANCE);
+
+  WITH_EXIT = create_argon_native_function("with_exit", ARGON_FUNC_ARGON_with_exit);
 
   add_to_scope(Global_Scope, "eval",
                create_argon_native_function("eval", ARGON_FUNC_ARGON_eval));
@@ -1728,7 +1769,8 @@ void runtime(Translated _translated, RuntimeState _state, Stack *stack,
       [OP_QUIET_THROW] = &&DO_QUIET_THROW,
       [OP_DESTRUCTURE_ERROR] = &&DO_DESTRUCTURE_ERROR,
       [OP_UNPACK_ITERATOR] = &&DO_UNPACK_ITERATOR,
-      [OP_LOAD_DICTIONARY_CLASS] = &&DO_LOAD_DICTIONARY_CLASS};
+      [OP_LOAD_DICTIONARY_CLASS] = &&DO_LOAD_DICTIONARY_CLASS,
+      [OP_LOAD_WITH_EXIT_FUNCTION] = &&DO_LOAD_WITH_EXIT_FUNCTION};
   _state.head = 0;
 
   ArErr err = *err_ptr;
@@ -3294,6 +3336,11 @@ void runtime(Translated _translated, RuntimeState _state, Stack *stack,
     DO_LOAD_IS_INSTANCE_FUNCTION:
       {
         state->registers[0] = IS_INSTANCE;
+        continue;
+      }
+    DO_LOAD_WITH_EXIT_FUNCTION:
+      {
+        state->registers[0] = WITH_EXIT;
         continue;
       }
     DO_LOAD_EXCEPTION_CLASS:

@@ -17,26 +17,10 @@ size_t translate_parsed_break(Translated *translated,
                    translated->path, SyntaxError, "nowhere to break to");
     return 0;
   }
-  size_t first;
-  uint64_t i;
-  for (i = 0;
-       i < (translated->scope_depth - translated->break_jump.scope_depth);
-       i++) {
-    size_t pos = push_instruction_byte(translated, OP_POP_SCOPE);
-    if (i == 0)
-      first = pos;
-  }
-  uint64_t x;
-  for (x = 0;
-       x < (translated->exception_handler_depth - translated->break_jump.exception_handler_depth);
-       x++) {
-    size_t pos = push_instruction_byte(translated, OP_EXCEPTION_CATCHER_POP);
-    if (i == 0 && x == 0)
-      first = pos;
-  }
-  size_t pos = push_instruction_byte(translated, OP_JUMP);
-  if (i == 0 && x==0)
-    first = pos;
+  size_t first = translate_jump_unwind(
+      translated, translated->break_jump.scope_depth,
+      translated->break_jump.exception_handler_depth, false);
+  push_instruction_byte(translated, OP_JUMP);
   size_t break_up = push_instruction_code(translated, 0);
   darray_push(translated->break_jump.positions, &break_up);
   return first;

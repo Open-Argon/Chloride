@@ -110,7 +110,7 @@ ArgonObject *EXC_ARGON;
 const char CACHE_FOLDER[] = "__arcache__";
 const char FILE_IDENTIFIER[] = "ARBI";
 #define BYTECODE_EXTENTION "bin"
-const uint32_t bytecode_version_number = 7;
+const uint32_t bytecode_version_number = 8;
 
 bool file_exists(const char *path) {
   struct stat st;
@@ -297,7 +297,8 @@ static Translated translated_to_gc(Translated translated) {
                               {NULL, 0, 0},
                               {},
                               {},
-                              path_alloc};
+                              path_alloc,
+                              NULL};
   gc_translated.bytecode.data = ar_alloc_atomic(translated.bytecode.capacity +
                                                 translated.constants.capacity);
   memcpy(gc_translated.bytecode.data, translated.bytecode.data,

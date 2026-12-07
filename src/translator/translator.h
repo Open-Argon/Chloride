@@ -88,7 +88,8 @@ typedef enum {
   OP_UNPACK_ARGS,
   OP_DESTRUCTURE_ERROR,
   OP_UNPACK_ITERATOR,
-  OP_LOAD_DICTIONARY_CLASS
+  OP_LOAD_DICTIONARY_CLASS,
+  OP_LOAD_WITH_EXIT_FUNCTION
 } OperationType;
 
 void arena_resize(ConstantArena *arena, size_t new_size);
@@ -111,5 +112,18 @@ size_t translate_parsed(Translated *translated, ParsedValue *parsedValue,
                         ArErr *err);
 
 ArErr translate(Translated *translated, DArray *ast);
+
+// Calls a with block's exit function: exit(object, error), where error is the
+// value in error_register, or null when error_register is -1.
+void translate_with_exit(Translated *translated, struct with_block *block,
+                         int error_register);
+
+// Pops scopes and exception catchers down to the given depths, ready to jump
+// out of them, calling the exit function of every with block left on the way.
+// keep_result keeps register 0 (a return value). Returns the position of the
+// first instruction written, or of the next one if none was.
+size_t translate_jump_unwind(Translated *translated, uint64_t scope_depth,
+                             uint64_t exception_handler_depth,
+                             bool keep_result);
 
 #endif

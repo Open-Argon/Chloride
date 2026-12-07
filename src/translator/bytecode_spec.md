@@ -464,3 +464,7 @@ loads the StopIteration class into register 0
 ## OP_LOAD_SLICE_CLASS
 
 loads the slice class into register 0
+
+## OP_LOAD_WITH_EXIT_FUNCTION
+
+loads the with exit function into register 0. called as exit(object, error) at the end of a with block, error being the exception that ended the block or null: with an exception it calls object.error(error) if the object has an error method, then object.close() if it has a close method.
