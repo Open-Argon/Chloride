@@ -18,4 +18,5 @@ ArErr path_specific_create_err(int64_t line, int64_t column, int64_t length,
                                ...);
 ArErr vcreate_err(ArgonObject *type, const char *fmt, va_list args);
 void output_err(ArErr *err);
+void output_err_json(ArErr *err, FILE *out);
 #endif // ERROR_H

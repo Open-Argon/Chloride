@@ -54,6 +54,50 @@ void sigint_handler(int signum) { KeyboardInterrupted = signum; }
 int g_argc;
 char **g_argv;
 
+// argon --check FILE      checks FILE for syntax errors without running it
+// argon --check - [PATH]  checks source read from stdin (PATH is used in the
+//                         error, e.g. the file an editor has open)
+// Prints one line of JSON: {"ok":true} or the error (see output_err_json).
+// Exit status: 0 if the code is valid, 1 if not, 2 on bad usage.
+static int check_syntax(int argc, char *argv[]) {
+  if (argc < 3) {
+    fprintf(stderr, "usage: argon --check FILE | argon --check - [PATH]\n");
+    return 2;
+  }
+  bool from_stdin = strcmp(argv[2], "-") == 0;
+  char *path = from_stdin ? (argc >= 4 ? argv[3] : "<stdin>") : argv[2];
+  FILE *in = from_stdin ? stdin : fopen(argv[2], "rb");
+  if (!in) {
+    fprintf(stderr, "argon: cannot open %s\n", argv[2]);
+    return 2;
+  }
+  size_t capacity = 65536, length = 0;
+  char *source = malloc(capacity);
+  size_t n;
+  while (source && (n = fread(source + length, 1, capacity - length, in)) > 0) {
+    length += n;
+    if (length == capacity) {
+      capacity *= 2;
+      source = realloc(source, capacity);
+    }
+  }
+  if (!from_stdin)
+    fclose(in);
+  if (!source) {
+    fprintf(stderr, "argon: out of memory\n");
+    return 2;
+  }
+  ArErr err = {.ptr = ARGON_NULL};
+  compile_argon_source(path, source, length, false, &err);
+  free(source);
+  if (is_error(&err)) {
+    output_err_json(&err, stdout);
+    return 1;
+  }
+  printf("{\"ok\":true}\n");
+  return 0;
+}
+
 int main(int argc, char *argv[]) {
   g_argc = argc;
   g_argv = argv;
@@ -78,6 +122,8 @@ int main(int argc, char *argv[]) {
   EXC_ARGON = new_string_object_null_terminated(EXC);
   if (argc <= 1)
     return shell();
+  if (strcmp(argv[1], "--check") == 0)
+    return check_syntax(argc, argv);
 #ifdef _WIN32
   signal(SIGINT, sigint_handler);
 #else

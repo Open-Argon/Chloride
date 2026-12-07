@@ -353,3 +353,83 @@ void output_err(ArErr *err) {
     }
   }
 }
+static void json_write_string(FILE *out, const char *data, size_t length) {
+  fputc('"', out);
+  for (size_t i = 0; i < length; i++) {
+    unsigned char c = (unsigned char)data[i];
+    switch (c) {
+    case '"':
+      fputs("\\\"", out);
+      break;
+    case '\\':
+      fputs("\\\\", out);
+      break;
+    case '\n':
+      fputs("\\n", out);
+      break;
+    case '\r':
+      fputs("\\r", out);
+      break;
+    case '\t':
+      fputs("\\t", out);
+      break;
+    default:
+      if (c < 0x20)
+        fprintf(out, "\\u%04x", c);
+      else
+        fputc(c, out);
+    }
+  }
+  fputc('"', out);
+}
+
+// Writes the error as one line of JSON, for tools (e.g. editors):
+// {"ok":false,"type":...,"message":...,"path":...,"line":...,"column":...,
+//  "length":...}. Location fields are null when the error has none.
+void output_err_json(ArErr *err, FILE *out) {
+  Translated gc_translated = {
+      UINT8_MAX,    0,  0,  0,        {-1, 0, 0}, {NULL, 0, 0},
+      {NULL, 0, 0}, {}, {}, "<error>"};
+  RuntimeState state;
+  init_runtime_state(&state, gc_translated, "<error>");
+  fputs("{\"ok\":false,\"type\":", out);
+  ArgonObject *type_name_obj = get_builtin_field_for_class(
+      get_builtin_field(err->ptr, __class__), __name__, err->ptr);
+  if (type_name_obj) {
+    ArErr inner = {ARGON_NULL};
+    size_t length;
+    char *text = argon_object_to_length_terminated_string_from___string__(
+        type_name_obj, &inner, &state, &length);
+    json_write_string(out, text, length);
+  } else {
+    fputs("\"UnknownException\"", out);
+  }
+  fputs(",\"message\":", out);
+  ArgonObject *message_obj = get_builtin_field(err->ptr, message);
+  if (message_obj) {
+    ArErr inner = {ARGON_NULL};
+    size_t length;
+    char *text = argon_object_to_length_terminated_string_from___string__(
+        message_obj, &inner, &state, &length);
+    json_write_string(out, text, length);
+  } else {
+    fputs("\"\"", out);
+  }
+  ArgonObject *stack_trace_obj = get_builtin_field(err->ptr, stack_trace);
+  struct StackTraceFrame frame;
+  if (stack_trace_obj && stack_trace_obj->type == TYPE_ARRAY &&
+      stack_trace_obj->value.as_array->size > 0 &&
+      convert_to_stackTraceFrame(
+          *(ArgonObject **)darray_armem_get(stack_trace_obj->value.as_array, 0),
+          &frame)) {
+    fputs(",\"path\":", out);
+    json_write_string(out, frame.path, strlen(frame.path));
+    fprintf(out, ",\"line\":%" PRId64 ",\"column\":%" PRId64
+                 ",\"length\":%" PRId64,
+            frame.line, frame.column, frame.length);
+    free(frame.path);
+  } else {
+    fputs(",\"path\":null,\"line\":null,\"column\":null,\"length\":null", out);
+  }
+  fputs("}\n", out);
+}
