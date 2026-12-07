@@ -41,35 +41,82 @@ void net_cleanup(void) {
 #endif
 }
 
-socket_t net_listen(int port) {
-  socket_t s = socket(AF_INET, SOCK_STREAM, 0);
+/* Listens on host:port. host may be NULL for every interface (IPv4). */
+socket_t net_listen(const char *host, int port, int backlog) {
+  char port_str[8];
+  snprintf(port_str, sizeof(port_str), "%d", port);
 
-#ifndef _WIN32
-  if (s < 0)
-    return -1;
-  int opt = 1;
-  setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+  struct addrinfo hints, *res;
+  memset(&hints, 0, sizeof(hints));
+  hints.ai_family = host ? AF_UNSPEC : AF_INET;
+  hints.ai_socktype = SOCK_STREAM;
+  hints.ai_flags = AI_PASSIVE;
+
+  if (getaddrinfo(host, port_str, &hints, &res) != 0)
+#ifdef _WIN32
+    return INVALID_SOCKET;
 #else
-  if (s == INVALID_SOCKET)
     return -1;
 #endif
 
-  struct sockaddr_in addr;
-  memset(&addr, 0, sizeof(addr));
-  addr.sin_family = AF_INET;
-  addr.sin_port = htons(port);
-  addr.sin_addr.s_addr = INADDR_ANY;
-
-  if (bind(s, (struct sockaddr *)&addr, sizeof(addr)) < 0)
+  socket_t s = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+#ifndef _WIN32
+  if (s < 0) {
+    freeaddrinfo(res);
     return -1;
+  }
+  int opt = 1;
+  setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+#else
+  if (s == INVALID_SOCKET) {
+    freeaddrinfo(res);
+    return INVALID_SOCKET;
+  }
+#endif
 
-  if (listen(s, 16) < 0)
+  if (bind(s, res->ai_addr, (int)res->ai_addrlen) < 0 ||
+      listen(s, backlog > 0 ? backlog : SOMAXCONN) < 0) {
+    freeaddrinfo(res);
+    net_close(s);
+#ifdef _WIN32
+    return INVALID_SOCKET;
+#else
     return -1;
+#endif
+  }
 
+  freeaddrinfo(res);
   return s;
 }
 
-socket_t net_accept(socket_t server) { return accept(server, NULL, NULL); }
+socket_t net_accept(socket_t server, char *address, size_t address_size,
+                    int *port) {
+  struct sockaddr_storage peer;
+  socklen_t peer_len = sizeof(peer);
+  socket_t s = accept(server, (struct sockaddr *)&peer, &peer_len);
+  if (address_size)
+    address[0] = '\0';
+  if (port)
+    *port = 0;
+#ifdef _WIN32
+  if (s == INVALID_SOCKET)
+#else
+  if (s < 0)
+#endif
+    return s;
+  if (peer.ss_family == AF_INET) {
+    struct sockaddr_in *in = (struct sockaddr_in *)&peer;
+    inet_ntop(AF_INET, &in->sin_addr, address, address_size);
+    if (port)
+      *port = ntohs(in->sin_port);
+  } else if (peer.ss_family == AF_INET6) {
+    struct sockaddr_in6 *in6 = (struct sockaddr_in6 *)&peer;
+    inet_ntop(AF_INET6, &in6->sin6_addr, address, address_size);
+    if (port)
+      *port = ntohs(in6->sin6_port);
+  }
+  return s;
+}
 
 int net_send(socket_t s, const void *buf, int len) {
 #ifdef _WIN32

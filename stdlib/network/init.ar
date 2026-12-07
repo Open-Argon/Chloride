@@ -26,8 +26,11 @@ class HTTPError(Exception) null
 let TLS_SUPPORTED = __net__.tls_supported()
 
 class tcp_connection do
-  this.__init__(self,socket_id) = do
+  # address and port are the other end's, when known
+  this.__init__(self,socket_id, address=null, port=null) = do
     self.__socket__ = socket_id
+    self.address = address
+    self.port = port
 
   this.send(self,buff) = do
     return __net__.net_send(self.__socket__, buff)
@@ -58,12 +61,16 @@ class tcp_connection do
 class tcp do
   this.__refcount__=0
 
-  this.__init__(self,port) = do
+  # host: the address to listen on, e.g. "127.0.0.1" for this machine
+  # only; null listens on every interface. backlog: how many connections
+  # can wait to be accepted (0 = the system's maximum).
+  this.__init__(self,port, host=null, backlog=0) = do
     this.__refcount__+=1
-    self.__socket__ = __net__.net_listen(port, SocketError)
+    self.__socket__ = __net__.net_listen(port, host, backlog, SocketError)
 
   this.accept(self) = do
-    return tcp_connection(__net__.net_accept(self.__socket__, SocketError))
+    let [socket_id, address, port] = __net__.net_accept(self.__socket__, SocketError)
+    return tcp_connection(socket_id, address, port)
 
   this.set_nonblocking(self, enable) = do
     return __net__.net_set_nonblocking(self.__socket__, enable)

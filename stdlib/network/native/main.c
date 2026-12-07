@@ -30,23 +30,39 @@ ARGON_FUNCTION(net_cleanup, {
   return api->ARGON_NULL;
 })
 
+// net_listen(port, host or null, backlog, error type)
 ARGON_FUNCTION(net_listen, {
   (void)state;
-  if (api->fix_to_arg_size(2, argc, err))
+  if (api->fix_to_arg_size(4, argc, err))
     return api->ARGON_NULL;
 
   int64_t port = api->argon_to_i64(argv[0], err);
   if (api->is_error(err))
     return api->ARGON_NULL;
 
-  socket_t server_socket = net_listen(port);
+  char *host = NULL;
+  if (argv[1] != api->ARGON_NULL) {
+    struct string host_string = api->argon_to_string(argv[1], err);
+    if (api->is_error(err))
+      return api->ARGON_NULL;
+    host = api->malloc(host_string.length + 1);
+    memcpy(host, host_string.data, host_string.length);
+    host[host_string.length] = '\0';
+  }
+
+  int64_t backlog = api->argon_to_i64(argv[2], err);
+  if (api->is_error(err))
+    return api->ARGON_NULL;
+
+  socket_t server_socket = net_listen(host, (int)port, (int)backlog);
 #ifdef _WIN32
   if (server_socket == INVALID_SOCKET)
 #else
   if (server_socket < 0)
 #endif
     return api->throw_argon_error(
-        err, argv[1], "failed to open a tcp socket on port %" PRIu64, port);
+        err, argv[3], "failed to open a tcp socket on %s:%" PRId64,
+        host ? host : "*", port);
 
   ArgonObject *server_socket_buffer_object =
       api->create_argon_buffer(sizeof(socket_t));
@@ -58,6 +74,7 @@ ARGON_FUNCTION(net_listen, {
   return server_socket_buffer_object;
 })
 
+// net_accept(server, error type) -> [socket, peer address, peer port]
 ARGON_FUNCTION(net_accept, {
   (void)state;
   if (api->fix_to_arg_size(2, argc, err))
@@ -70,7 +87,10 @@ ARGON_FUNCTION(net_accept, {
 
   socket_t server_socket = *(socket_t *)server_socket_buffer.data;
 
-  socket_t connection_socket = net_accept(server_socket);
+  char address[64];
+  int port = 0;
+  socket_t connection_socket =
+      net_accept(server_socket, address, sizeof(address), &port);
 #ifdef _WIN32
   if (connection_socket == INVALID_SOCKET)
 #else
@@ -88,7 +108,12 @@ ARGON_FUNCTION(net_accept, {
   memcpy(connection_socket_buffer.data, &connection_socket,
          connection_socket_buffer.size);
 
-  return connection_socket_buffer_object;
+  ArgonObject *items[3] = {
+      connection_socket_buffer_object,
+      address[0] ? ARGON_STRING_FROM_C_STRING(address) : api->ARGON_NULL,
+      api->i64_to_argon(port),
+  };
+  return api->create_argon_array(items, 3);
 })
 
 ARGON_FUNCTION(net_send, {

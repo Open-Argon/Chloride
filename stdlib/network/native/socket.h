@@ -19,8 +19,11 @@
 
 int  net_init(void);
 void net_cleanup(void);
-socket_t net_listen(int port);
-socket_t net_accept(socket_t server);
+// net_listen: host NULL = every interface. backlog <= 0 uses SOMAXCONN.
+socket_t net_listen(const char *host, int port, int backlog);
+// net_accept: fills address (the peer's IP, as text) and port when given.
+socket_t net_accept(socket_t server, char *address, size_t address_size,
+                    int *port);
 int  net_send(socket_t s, const void *buf, int len);
 int  net_recv(socket_t s, void *buf, int len);
 void net_close(socket_t s);
