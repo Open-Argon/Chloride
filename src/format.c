@@ -331,6 +331,10 @@ static Piece make_piece(Spacing *spacing, Token *token) {
     if (!ends_operand(previous))
       tight_after = true; // unary
     break;
+  case TOKEN_STAR:
+    if (!ends_operand(previous))
+      tight_after = true; // *args, **kwargs
+    break;
   case TOKEN_QUESTION:
     innermost(spacing)->ternaries++;
     break;
