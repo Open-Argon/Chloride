@@ -110,19 +110,47 @@ static int check_syntax(int argc, char *argv[]) {
   return 0;
 }
 
-// argon --format FILE...    formats the files in place
-// argon --format - [PATH]   formats source read from stdin and writes it to
-//                           stdout; an error is printed to stderr as JSON
-//                           (see output_err_json)
-// Code with a syntax error is never changed. Exit status: 0 on success, 1 if
-// any file could not be formatted, 2 on bad usage.
+// argon --format [--line-length N] FILE...   formats the files in place
+// argon --format [--line-length N] - [PATH]  formats source read from stdin
+//     and writes it to stdout; an error is printed to stderr as JSON (see
+//     output_err_json)
+// Lines longer than N characters (default 100, 0 for no limit) are split
+// inside brackets. Code with a syntax error is never changed. Exit status: 0
+// on success, 1 if any file could not be formatted, 2 on bad usage.
 static int format_files(int argc, char *argv[]) {
-  if (argc < 3) {
-    fprintf(stderr, "usage: argon --format FILE... | argon --format - [PATH]\n");
+  const char *usage = "usage: argon --format [--line-length N] FILE...\n"
+                      "       argon --format [--line-length N] - [PATH]\n";
+  // --line-length may come anywhere (editors put it last, where older
+  // versions of argon ignore it)
+  size_t line_length = FORMAT_DEFAULT_LINE_LENGTH;
+  // (not freed: main returns straight after)
+  char **args = malloc((size_t)argc * sizeof(char *));
+  int count = 0;
+  for (int i = 2; args && i < argc; i++) {
+    if (strcmp(argv[i], "--line-length") == 0) {
+      char *end = NULL;
+      long value = i + 1 < argc ? strtol(argv[i + 1], &end, 10) : -1;
+      if (!end || *end || value < 0) {
+        fprintf(stderr, "%s", usage);
+        free(args);
+        return 2;
+      }
+      line_length = (size_t)value;
+      i++;
+    } else {
+      args[count++] = argv[i];
+    }
+  }
+  if (!args || count == 0) {
+    fprintf(stderr, "%s", usage);
+    free(args);
     return 2;
   }
-  if (strcmp(argv[2], "-") == 0) {
-    char *path = argc >= 4 ? argv[3] : "<stdin>";
+  argv = args;
+  argc = count;
+  int first = 0;
+  if (strcmp(argv[first], "-") == 0) {
+    char *path = argc > first + 1 ? argv[first + 1] : "<stdin>";
     size_t length, formatted_length;
     char *source = read_all(stdin, &length);
     if (!source) {
@@ -131,7 +159,8 @@ static int format_files(int argc, char *argv[]) {
     }
     ArErr err = {.ptr = ARGON_NULL};
     char *formatted =
-        format_argon_source(path, source, length, &formatted_length, &err);
+        format_argon_source(path, source, length, line_length,
+                            &formatted_length, &err);
     free(source);
     if (!formatted) {
       output_err_json(&err, stderr);
@@ -142,7 +171,7 @@ static int format_files(int argc, char *argv[]) {
     return 0;
   }
   int status = 0;
-  for (int i = 2; i < argc; i++) {
+  for (int i = first; i < argc; i++) {
     FILE *in = fopen(argv[i], "rb");
     if (!in) {
       fprintf(stderr, "argon: cannot open %s\n", argv[i]);
@@ -158,7 +187,8 @@ static int format_files(int argc, char *argv[]) {
     }
     ArErr err = {.ptr = ARGON_NULL};
     char *formatted =
-        format_argon_source(argv[i], source, length, &formatted_length, &err);
+        format_argon_source(argv[i], source, length, line_length,
+                            &formatted_length, &err);
     if (!formatted) {
       output_err(&err);
       status = 1;
