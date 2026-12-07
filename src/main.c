@@ -7,6 +7,7 @@
 #include "../external/cwalk/include/cwalk.h"
 #include "arobject.h"
 #include "err.h"
+#include "format.h"
 #include "import.h"
 #include "memory.h"
 #include "runtime/internals/hashmap/hashmap.h"
@@ -59,6 +60,25 @@ char **g_argv;
 //                         error, e.g. the file an editor has open)
 // Prints one line of JSON: {"ok":true} or the error (see output_err_json).
 // Exit status: 0 if the code is valid, 1 if not, 2 on bad usage.
+// Reads all of in into a malloc'd buffer (NULL when out of memory).
+static char *read_all(FILE *in, size_t *length) {
+  size_t capacity = 65536;
+  char *data = malloc(capacity);
+  size_t n;
+  *length = 0;
+  while (data && (n = fread(data + *length, 1, capacity - *length, in)) > 0) {
+    *length += n;
+    if (*length == capacity) {
+      capacity *= 2;
+      char *bigger = realloc(data, capacity);
+      if (!bigger)
+        free(data);
+      data = bigger;
+    }
+  }
+  return data;
+}
+
 static int check_syntax(int argc, char *argv[]) {
   if (argc < 3) {
     fprintf(stderr, "usage: argon --check FILE | argon --check - [PATH]\n");
@@ -71,16 +91,8 @@ static int check_syntax(int argc, char *argv[]) {
     fprintf(stderr, "argon: cannot open %s\n", argv[2]);
     return 2;
   }
-  size_t capacity = 65536, length = 0;
-  char *source = malloc(capacity);
-  size_t n;
-  while (source && (n = fread(source + length, 1, capacity - length, in)) > 0) {
-    length += n;
-    if (length == capacity) {
-      capacity *= 2;
-      source = realloc(source, capacity);
-    }
-  }
+  size_t length;
+  char *source = read_all(in, &length);
   if (!from_stdin)
     fclose(in);
   if (!source) {
@@ -96,6 +108,77 @@ static int check_syntax(int argc, char *argv[]) {
   }
   printf("{\"ok\":true}\n");
   return 0;
+}
+
+// argon --format FILE...    formats the files in place
+// argon --format - [PATH]   formats source read from stdin and writes it to
+//                           stdout; an error is printed to stderr as JSON
+//                           (see output_err_json)
+// Code with a syntax error is never changed. Exit status: 0 on success, 1 if
+// any file could not be formatted, 2 on bad usage.
+static int format_files(int argc, char *argv[]) {
+  if (argc < 3) {
+    fprintf(stderr, "usage: argon --format FILE... | argon --format - [PATH]\n");
+    return 2;
+  }
+  if (strcmp(argv[2], "-") == 0) {
+    char *path = argc >= 4 ? argv[3] : "<stdin>";
+    size_t length, formatted_length;
+    char *source = read_all(stdin, &length);
+    if (!source) {
+      fprintf(stderr, "argon: out of memory\n");
+      return 2;
+    }
+    ArErr err = {.ptr = ARGON_NULL};
+    char *formatted =
+        format_argon_source(path, source, length, &formatted_length, &err);
+    free(source);
+    if (!formatted) {
+      output_err_json(&err, stderr);
+      return 1;
+    }
+    fwrite(formatted, 1, formatted_length, stdout);
+    free(formatted);
+    return 0;
+  }
+  int status = 0;
+  for (int i = 2; i < argc; i++) {
+    FILE *in = fopen(argv[i], "rb");
+    if (!in) {
+      fprintf(stderr, "argon: cannot open %s\n", argv[i]);
+      status = 1;
+      continue;
+    }
+    size_t length, formatted_length;
+    char *source = read_all(in, &length);
+    fclose(in);
+    if (!source) {
+      fprintf(stderr, "argon: out of memory\n");
+      return 2;
+    }
+    ArErr err = {.ptr = ARGON_NULL};
+    char *formatted =
+        format_argon_source(argv[i], source, length, &formatted_length, &err);
+    if (!formatted) {
+      output_err(&err);
+      status = 1;
+    } else if (formatted_length != length ||
+               memcmp(formatted, source, length) != 0) {
+      FILE *out = fopen(argv[i], "wb");
+      if (!out || fwrite(formatted, 1, formatted_length, out) !=
+                      formatted_length) {
+        fprintf(stderr, "argon: cannot write %s\n", argv[i]);
+        status = 1;
+      } else {
+        printf("formatted %s\n", argv[i]);
+      }
+      if (out)
+        fclose(out);
+    }
+    free(formatted);
+    free(source);
+  }
+  return status;
 }
 
 int main(int argc, char *argv[]) {
@@ -124,6 +207,8 @@ int main(int argc, char *argv[]) {
     return shell();
   if (strcmp(argv[1], "--check") == 0)
     return check_syntax(argc, argv);
+  if (strcmp(argv[1], "--format") == 0)
+    return format_files(argc, argv);
 #ifdef _WIN32
   signal(SIGINT, sigint_handler);
 #else
