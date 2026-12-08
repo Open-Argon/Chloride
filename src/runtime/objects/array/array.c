@@ -203,35 +203,112 @@ ARGON_METHOD(ARRAY_TYPE, of_size, {
   return object;
 })
 
-ARGON_METHOD(ARRAY_TYPE, __contains__, {
-  if (argc != 2) {
-    *err = create_err(RuntimeError,
-                      "__contains__ expects 2 arguments, got %" PRIu64, argc);
-    return ARGON_NULL;
-  }
-  ArgonObject *object_class = get_builtin_field(argv[1], __class__);
+// The __equal__ method used to compare `value` with array items, or NULL with
+// err set if it has none.
+static ArgonObject *equality_method(ArgonObject *value, ArErr *err) {
+  ArgonObject *object_class = get_builtin_field(value, __class__);
   ArgonObject *object__equal__ =
-      get_builtin_field_for_class(object_class, __equal__, argv[1]);
+      get_builtin_field_for_class(object_class, __equal__, value);
   if (!object__equal__) {
     ArgonObject *cls___name__ = get_builtin_field(object_class, __name__);
     *err = create_err(RuntimeError,
                       "Object of type '%.*s' is missing __equal__ method",
                       (int)cls___name__->value.as_str->length,
                       cls___name__->value.as_str->data);
+  }
+  return object__equal__;
+}
+
+// Searches arr[start], arr[start + step], ... while in bounds for an item
+// equal to the value `equal` belongs to. Returns its index, -1 if there is
+// none, or -2 if comparing threw.
+static int64_t find_in_array(darray_armem *arr, ArgonObject *equal,
+                             int64_t start, int64_t step, ArErr *err,
+                             RuntimeState *state) {
+  for (int64_t i = start; i >= 0 && i < (int64_t)arr->size; i += step) {
+    ArgonObject *result = argon_call(
+        equal, 1,
+        (ArgonObject *[]){*(ArgonObject **)darray_armem_get(arr, (size_t)i)},
+        NULL, err, state);
+    if (is_error(err))
+      return -2;
+    if (result == ARGON_TRUE)
+      return i;
+  }
+  return -1;
+}
+
+ARGON_METHOD(ARRAY_TYPE, __contains__, {
+  if (argc != 2) {
+    *err = create_err(RuntimeError,
+                      "__contains__ expects 2 arguments, got %" PRIu64, argc);
+    return ARGON_NULL;
+  }
+  ArgonObject *equal = equality_method(argv[1], err);
+  if (!equal)
+    return ARGON_NULL;
+  int64_t found =
+      find_in_array(argv[0]->value.as_array, equal, 0, 1, err, state);
+  if (found == -2)
+    return ARGON_NULL;
+  return found >= 0 ? ARGON_TRUE : ARGON_FALSE;
+})
+
+// index_of(value, from = 0): the index of the first item equal to value at or
+// after `from`, or -1. A negative `from` counts from the end, like strings.
+ARGON_METHOD(ARRAY_TYPE, index_of, {
+  if (argc != 2 && argc != 3) {
+    *err = create_err(RuntimeError,
+                      "index_of expects 2 or 3 arguments, got %" PRIu64, argc);
     return ARGON_NULL;
   }
   darray_armem *arr = argv[0]->value.as_array;
-  for (size_t i = 0; i < arr->size; i++) {
-    ArgonObject *result =
-        argon_call(object__equal__, 1,
-                   (ArgonObject *[]){*(ArgonObject **)darray_armem_get(arr, i)},
-                   NULL, err, state);
+  int64_t from = 0;
+  if (argc == 3) {
+    from = api->argon_to_i64(argv[2], err);
     if (api->is_error(err))
       return ARGON_NULL;
-    if (result == ARGON_TRUE)
-      return result;
+    if (from < 0)
+      from += (int64_t)arr->size;
+    if (from < 0)
+      from = 0;
   }
-  return ARGON_FALSE;
+  ArgonObject *equal = equality_method(argv[1], err);
+  if (!equal)
+    return ARGON_NULL;
+  int64_t found = find_in_array(arr, equal, from, 1, err, state);
+  if (found == -2)
+    return ARGON_NULL;
+  return new_number_object_from_int64(found);
+})
+
+// last_index_of(value, from = length - 1): the index of the last item equal
+// to value at or before `from`, or -1. A negative `from` counts from the end.
+ARGON_METHOD(ARRAY_TYPE, last_index_of, {
+  if (argc != 2 && argc != 3) {
+    *err = create_err(RuntimeError,
+                      "last_index_of expects 2 or 3 arguments, got %" PRIu64,
+                      argc);
+    return ARGON_NULL;
+  }
+  darray_armem *arr = argv[0]->value.as_array;
+  int64_t from = (int64_t)arr->size - 1;
+  if (argc == 3) {
+    from = api->argon_to_i64(argv[2], err);
+    if (api->is_error(err))
+      return ARGON_NULL;
+    if (from < 0)
+      from += (int64_t)arr->size;
+    if (from > (int64_t)arr->size - 1)
+      from = (int64_t)arr->size - 1;
+  }
+  ArgonObject *equal = equality_method(argv[1], err);
+  if (!equal)
+    return ARGON_NULL;
+  int64_t found = find_in_array(arr, equal, from, -1, err, state);
+  if (found == -2)
+    return ARGON_NULL;
+  return new_number_object_from_int64(found);
 })
 
 ARGON_METHOD(ARRAY_TYPE, get_length, {
@@ -864,6 +941,8 @@ void init_array_type() {
   MOUNT_ARGON_METHOD(ARRAY_TYPE, __setitem__)
   MOUNT_ARGON_METHOD(ARRAY_TYPE, __delitem__)
   MOUNT_ARGON_METHOD(ARRAY_TYPE, __contains__)
+  MOUNT_ARGON_METHOD(ARRAY_TYPE, index_of)
+  MOUNT_ARGON_METHOD(ARRAY_TYPE, last_index_of)
   MOUNT_ARGON_METHOD(ARRAY_TYPE, __iter__)
   MOUNT_ARGON_METHOD(ARRAY_TYPE, of_size)
 
