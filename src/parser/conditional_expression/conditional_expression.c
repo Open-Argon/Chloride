@@ -13,7 +13,13 @@
 ParsedValueReturn parse_conditional_expression(char *file, DArray *tokens,
                                                size_t *index,
                                                ParsedValue *condition) {
+  // cond ? a : b may be split over lines, before or after the ? and the :
   (*index)++;
+  skip_newlines_and_indents(tokens, index);
+  ArErr err = error_if_finished(file, tokens, index);
+  if (is_error(&err)) {
+    return (ParsedValueReturn){err, NULL};
+  }
   Token *token = darray_get(tokens, *index);
   ParsedValueReturn parsed_true_body = parse_token(file, tokens, index, true);
   if (is_error(&parsed_true_body.err)) {
@@ -23,6 +29,13 @@ ParsedValueReturn parse_conditional_expression(char *file, DArray *tokens,
         path_specific_create_err(token->line, token->column, token->length,
                                  file, SyntaxError, "expected value"),
         NULL};
+  }
+  skip_newlines_and_indents(tokens, index);
+  err = error_if_finished(file, tokens, index);
+  if (is_error(&err)) {
+    free_parsed(parsed_true_body.value);
+    free(parsed_true_body.value);
+    return (ParsedValueReturn){err, NULL};
   }
   token = darray_get(tokens, *index);
   if (token->type != TOKEN_COLON) {
@@ -34,6 +47,14 @@ ParsedValueReturn parse_conditional_expression(char *file, DArray *tokens,
         NULL};
   }
   (*index)++;
+  skip_newlines_and_indents(tokens, index);
+  err = error_if_finished(file, tokens, index);
+  if (is_error(&err)) {
+    free_parsed(parsed_true_body.value);
+    free(parsed_true_body.value);
+    return (ParsedValueReturn){err, NULL};
+  }
+  token = darray_get(tokens, *index);
   ParsedValueReturn parsed_false_body = parse_token(file, tokens, index, true);
   if (is_error(&parsed_false_body.err)) {
     free_parsed(parsed_true_body.value);
