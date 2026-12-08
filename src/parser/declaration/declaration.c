@@ -183,8 +183,10 @@ ArErr parse_param_list(char *file, DArray *tokens, size_t *index,
 
     // ── optional default value ───────────────────────────────────────────
     if (token->type == TOKEN_QUESTION) {
-      if (ps->stage >= 2)
+      if (ps->stage >= 2) {
+        free(name);
         return PARAM_ERR("optional parameter not allowed after *args/**kwargs");
+      }
       ps->stage = 1;
       if (!ps->defaults) {
         ps->defaults = checked_malloc(sizeof(DArray));
@@ -193,7 +195,12 @@ ArErr parse_param_list(char *file, DArray *tokens, size_t *index,
       struct default_value_parameter entry = {name, parse_null()};
       darray_push(ps->defaults, &entry);
       (*index)++;
-      token = darray_get(tokens, *index); // ← this was missing
+      // the , or ) may be on the next line, as after `name = value`
+      skip_newlines_and_indents(tokens, index);
+      err = error_if_finished(file, tokens, index);
+      if (is_error(&err))
+        return err;
+      token = darray_get(tokens, *index);
     } else if (token->type == TOKEN_ASSIGN) {
       if (ps->stage == 2) {
         free(name);
