@@ -95,4 +95,6 @@ __attribute__((warn_unused_result)) ArErr error_if_finished(char *file, DArray *
 
 size_t skip_newlines_and_indents(DArray *tokens, size_t *index);
 
+bool question_ends_argument(DArray *tokens, size_t question);
+
 #endif // PARSER_H

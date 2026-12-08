@@ -209,7 +209,10 @@ static ArErr parse_arg_list(char *file, DArray *tokens, size_t *index,
         (*index)++;
         if (*index < tokens->size) {
           Token *next = darray_get(tokens, *index);
-          if (next->type == TOKEN_QUESTION) {
+          // `x?` is only the shorthand when the argument ends right after
+          // the `?`; otherwise it is a conditional expression (x ? a : b)
+          if (next->type == TOKEN_QUESTION &&
+              question_ends_argument(tokens, *index)) {
             if (cs->assign_mode == ASSIGN_NOT_ALLOWED) {
               return ARG_ERR(
                   "using ? shorthand in a call which cannot be assigned to.");

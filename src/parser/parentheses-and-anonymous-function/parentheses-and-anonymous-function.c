@@ -53,9 +53,11 @@ ParsedValueReturn parse_parentheses(char *file, DArray *tokens, size_t *index) {
     (*index)++;
     if (*index < tokens->size) {
       Token *next = darray_get(tokens, *index);
-      if (next->type == TOKEN_ASSIGN   ||
-          next->type == TOKEN_QUESTION ||
-          next->type == TOKEN_COMMA) {
+      // `ident ?` only starts a parameter list when the parameter ends
+      // right after the `?`; otherwise it is a conditional expression
+      if (next->type == TOKEN_ASSIGN || next->type == TOKEN_COMMA ||
+          (next->type == TOKEN_QUESTION &&
+           question_ends_argument(tokens, *index))) {
         is_anon_fn = true;
       } else if (next->type == TOKEN_RPAREN) {
         // single ident then ) — peek further for =

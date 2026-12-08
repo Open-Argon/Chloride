@@ -57,6 +57,18 @@ ArErr error_if_finished(char *file, DArray *tokens, size_t *index) {
   return no_err;
 }
 
+// Whether the `?` at `question` is followed (past any newlines) by `,` or
+// `)`, i.e. it ends a `name?` parameter/argument rather than starting the
+// middle of a conditional expression such as `(name ? a : b)`.
+bool question_ends_argument(DArray *tokens, size_t question) {
+  size_t i = question + 1;
+  skip_newlines_and_indents(tokens, &i);
+  if (i >= tokens->size)
+    return false;
+  Token *next = darray_get(tokens, i);
+  return next->type == TOKEN_COMMA || next->type == TOKEN_RPAREN;
+}
+
 size_t skip_newlines_and_indents(DArray *tokens, size_t *index) {
   bool passed = false;
   size_t count = 0;
