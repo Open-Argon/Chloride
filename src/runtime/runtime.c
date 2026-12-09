@@ -3053,14 +3053,14 @@ void runtime(Translated _translated, RuntimeState _state, Stack *stack,
                     : ARGON_FALSE;
           } else if (valueA->value.as_number->is_int64) {
             state->registers[registerC] =
-                mpq_cmp_ui(*valueB->value.as_number->n.mpq,
-                           valueA->value.as_number->n.i64, 1) == 0
+                mpq_cmp_i64(*valueB->value.as_number->n.mpq,
+                            valueA->value.as_number->n.i64) == 0
                     ? ARGON_TRUE
                     : ARGON_FALSE;
           } else {
             state->registers[registerC] =
-                mpq_cmp_ui(*valueA->value.as_number->n.mpq,
-                           valueB->value.as_number->n.i64, 1) == 0
+                mpq_cmp_i64(*valueA->value.as_number->n.mpq,
+                            valueB->value.as_number->n.i64) == 0
                     ? ARGON_TRUE
                     : ARGON_FALSE;
           }
@@ -3098,14 +3098,14 @@ void runtime(Translated _translated, RuntimeState _state, Stack *stack,
                     : ARGON_FALSE;
           } else if (valueA->value.as_number->is_int64) {
             state->registers[registerC] =
-                mpq_cmp_ui(*valueB->value.as_number->n.mpq,
-                           valueA->value.as_number->n.i64, 1) != 0
+                mpq_cmp_i64(*valueB->value.as_number->n.mpq,
+                            valueA->value.as_number->n.i64) != 0
                     ? ARGON_TRUE
                     : ARGON_FALSE;
           } else {
             state->registers[registerC] =
-                mpq_cmp_ui(*valueA->value.as_number->n.mpq,
-                           valueB->value.as_number->n.i64, 1) != 0
+                mpq_cmp_i64(*valueA->value.as_number->n.mpq,
+                            valueB->value.as_number->n.i64) != 0
                     ? ARGON_TRUE
                     : ARGON_FALSE;
           }
@@ -3143,14 +3143,14 @@ void runtime(Translated _translated, RuntimeState _state, Stack *stack,
                     : ARGON_FALSE;
           } else if (valueA->value.as_number->is_int64) {
             state->registers[registerC] =
-                mpq_cmp_ui(*valueB->value.as_number->n.mpq,
-                           valueA->value.as_number->n.i64, 1) > 0
+                mpq_cmp_i64(*valueB->value.as_number->n.mpq,
+                            valueA->value.as_number->n.i64) > 0
                     ? ARGON_TRUE
                     : ARGON_FALSE;
           } else {
             state->registers[registerC] =
-                mpq_cmp_ui(*valueA->value.as_number->n.mpq,
-                           valueB->value.as_number->n.i64, 1) < 0
+                mpq_cmp_i64(*valueA->value.as_number->n.mpq,
+                            valueB->value.as_number->n.i64) < 0
                     ? ARGON_TRUE
                     : ARGON_FALSE;
           }
@@ -3188,14 +3188,14 @@ void runtime(Translated _translated, RuntimeState _state, Stack *stack,
                     : ARGON_FALSE;
           } else if (valueA->value.as_number->is_int64) {
             state->registers[registerC] =
-                mpq_cmp_ui(*valueB->value.as_number->n.mpq,
-                           valueA->value.as_number->n.i64, 1) < 0
+                mpq_cmp_i64(*valueB->value.as_number->n.mpq,
+                            valueA->value.as_number->n.i64) < 0
                     ? ARGON_TRUE
                     : ARGON_FALSE;
           } else {
             state->registers[registerC] =
-                mpq_cmp_ui(*valueA->value.as_number->n.mpq,
-                           valueB->value.as_number->n.i64, 1) > 0
+                mpq_cmp_i64(*valueA->value.as_number->n.mpq,
+                            valueB->value.as_number->n.i64) > 0
                     ? ARGON_TRUE
                     : ARGON_FALSE;
           }
@@ -3233,14 +3233,14 @@ void runtime(Translated _translated, RuntimeState _state, Stack *stack,
                     : ARGON_FALSE;
           } else if (valueA->value.as_number->is_int64) {
             state->registers[registerC] =
-                mpq_cmp_ui(*valueB->value.as_number->n.mpq,
-                           valueA->value.as_number->n.i64, 1) >= 0
+                mpq_cmp_i64(*valueB->value.as_number->n.mpq,
+                            valueA->value.as_number->n.i64) >= 0
                     ? ARGON_TRUE
                     : ARGON_FALSE;
           } else {
             state->registers[registerC] =
-                mpq_cmp_ui(*valueA->value.as_number->n.mpq,
-                           valueB->value.as_number->n.i64, 1) <= 0
+                mpq_cmp_i64(*valueA->value.as_number->n.mpq,
+                            valueB->value.as_number->n.i64) <= 0
                     ? ARGON_TRUE
                     : ARGON_FALSE;
           }
@@ -3278,14 +3278,14 @@ void runtime(Translated _translated, RuntimeState _state, Stack *stack,
                     : ARGON_FALSE;
           } else if (valueA->value.as_number->is_int64) {
             state->registers[registerC] =
-                mpq_cmp_ui(*valueB->value.as_number->n.mpq,
-                           valueA->value.as_number->n.i64, 1) <= 0
+                mpq_cmp_i64(*valueB->value.as_number->n.mpq,
+                            valueA->value.as_number->n.i64) <= 0
                     ? ARGON_TRUE
                     : ARGON_FALSE;
           } else {
             state->registers[registerC] =
-                mpq_cmp_ui(*valueA->value.as_number->n.mpq,
-                           valueB->value.as_number->n.i64, 1) >= 0
+                mpq_cmp_i64(*valueA->value.as_number->n.mpq,
+                            valueB->value.as_number->n.i64) >= 0
                     ? ARGON_TRUE
                     : ARGON_FALSE;
           }

@@ -1,0 +1,48 @@
+# SPDX-FileCopyrightText: 2026 William Bell
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Comparisons between a non-integer number and a negative integer used to
+# treat the integer as unsigned, so 0.5 < -1 was true.
+
+let failures = 0
+let check(name, got, expected) = do
+    if (got != expected) do
+        term.log("FAIL", name, got, expected)
+        failures += 1
+    else term.log("ok  ", name)
+
+let half = 0.5
+let neg_half = -0.5
+let neg_one = -1
+let big_neg = -9007199254740993
+
+check("0.5 < -1", half < neg_one, false)
+check("0.5 <= -1", half <= neg_one, false)
+check("0.5 > -1", half > neg_one, true)
+check("0.5 >= -1", half >= neg_one, true)
+check("0.5 == -1", half == neg_one, false)
+check("0.5 != -1", half != neg_one, true)
+
+check("-1 < 0.5", neg_one < half, true)
+check("-1 <= 0.5", neg_one <= half, true)
+check("-1 > 0.5", neg_one > half, false)
+check("-1 >= 0.5", neg_one >= half, false)
+
+check("-0.5 < -1", neg_half < neg_one, false)
+check("-0.5 > -1", neg_half > neg_one, true)
+check("-1 < -0.5", neg_one < neg_half, true)
+check("-1.5 < -1", -1.5 < -1, true)
+check("-1.5 > -2", -1.5 > -2, true)
+check("302.1 < -50", 302.1 < -50, false)
+check("-50 < 302.1", -50 < 302.1, true)
+
+check("-0.5 > big negative", neg_half > big_neg, true)
+check("big negative < -0.5", big_neg < neg_half, true)
+check("-9007199254740992.5 > big negative", -9007199254740992.5 > big_neg, true)
+check("-9007199254740993.5 < big negative", -9007199254740993.5 < big_neg, true)
+
+check("2.5 > 2", 2.5 > 2, true)
+check("2.5 < 3", 2.5 < 3, true)
+
+if (failures) throw RuntimeError(`$(failures) test(s) failed`)

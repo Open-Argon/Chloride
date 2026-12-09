@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include <limits.h>
 #include "number.h"
 #include "../../../err.h"
 #include "../../../memory.h"
@@ -829,13 +830,13 @@ ARGON_METHOD(ARGON_NUMBER_TYPE, __equal__, {
                ? ARGON_TRUE
                : ARGON_FALSE;
   } else if (argv[0]->value.as_number->is_int64) {
-    return mpq_cmp_ui(*argv[1]->value.as_number->n.mpq,
-                      argv[0]->value.as_number->n.i64, 1) == 0
+    return mpq_cmp_i64(*argv[1]->value.as_number->n.mpq,
+                       argv[0]->value.as_number->n.i64) == 0
                ? ARGON_TRUE
                : ARGON_FALSE;
   } else {
-    return mpq_cmp_ui(*argv[0]->value.as_number->n.mpq,
-                      argv[1]->value.as_number->n.i64, 1) == 0
+    return mpq_cmp_i64(*argv[0]->value.as_number->n.mpq,
+                       argv[1]->value.as_number->n.i64) == 0
                ? ARGON_TRUE
                : ARGON_FALSE;
   }
@@ -865,13 +866,13 @@ ARGON_METHOD(ARGON_NUMBER_TYPE, __not_equal__, {
                ? ARGON_TRUE
                : ARGON_FALSE;
   } else if (argv[0]->value.as_number->is_int64) {
-    return mpq_cmp_ui(*argv[1]->value.as_number->n.mpq,
-                      argv[0]->value.as_number->n.i64, 1) != 0
+    return mpq_cmp_i64(*argv[1]->value.as_number->n.mpq,
+                       argv[0]->value.as_number->n.i64) != 0
                ? ARGON_TRUE
                : ARGON_FALSE;
   } else {
-    return mpq_cmp_ui(*argv[0]->value.as_number->n.mpq,
-                      argv[1]->value.as_number->n.i64, 1) != 0
+    return mpq_cmp_i64(*argv[0]->value.as_number->n.mpq,
+                       argv[1]->value.as_number->n.i64) != 0
                ? ARGON_TRUE
                : ARGON_FALSE;
   }
@@ -906,13 +907,13 @@ ARGON_METHOD(ARGON_NUMBER_TYPE, __less_than__, {
                ? ARGON_TRUE
                : ARGON_FALSE;
   } else if (argv[0]->value.as_number->is_int64) {
-    return mpq_cmp_ui(*argv[1]->value.as_number->n.mpq,
-                      argv[0]->value.as_number->n.i64, 1) > 0
+    return mpq_cmp_i64(*argv[1]->value.as_number->n.mpq,
+                       argv[0]->value.as_number->n.i64) > 0
                ? ARGON_TRUE
                : ARGON_FALSE;
   } else {
-    return mpq_cmp_ui(*argv[0]->value.as_number->n.mpq,
-                      argv[1]->value.as_number->n.i64, 1) < 0
+    return mpq_cmp_i64(*argv[0]->value.as_number->n.mpq,
+                       argv[1]->value.as_number->n.i64) < 0
                ? ARGON_TRUE
                : ARGON_FALSE;
   }
@@ -948,13 +949,13 @@ ARGON_METHOD(ARGON_NUMBER_TYPE, __less_than_equal__, {
                ? ARGON_TRUE
                : ARGON_FALSE;
   } else if (argv[0]->value.as_number->is_int64) {
-    return mpq_cmp_ui(*argv[1]->value.as_number->n.mpq,
-                      argv[0]->value.as_number->n.i64, 1) >= 0
+    return mpq_cmp_i64(*argv[1]->value.as_number->n.mpq,
+                       argv[0]->value.as_number->n.i64) >= 0
                ? ARGON_TRUE
                : ARGON_FALSE;
   } else {
-    return mpq_cmp_ui(*argv[0]->value.as_number->n.mpq,
-                      argv[1]->value.as_number->n.i64, 1) <= 0
+    return mpq_cmp_i64(*argv[0]->value.as_number->n.mpq,
+                       argv[1]->value.as_number->n.i64) <= 0
                ? ARGON_TRUE
                : ARGON_FALSE;
   }
@@ -990,13 +991,13 @@ ARGON_METHOD(ARGON_NUMBER_TYPE, __greater_than__, {
                ? ARGON_TRUE
                : ARGON_FALSE;
   } else if (argv[0]->value.as_number->is_int64) {
-    return mpq_cmp_ui(*argv[1]->value.as_number->n.mpq,
-                      argv[0]->value.as_number->n.i64, 1) < 0
+    return mpq_cmp_i64(*argv[1]->value.as_number->n.mpq,
+                       argv[0]->value.as_number->n.i64) < 0
                ? ARGON_TRUE
                : ARGON_FALSE;
   } else {
-    return mpq_cmp_ui(*argv[0]->value.as_number->n.mpq,
-                      argv[1]->value.as_number->n.i64, 1) > 0
+    return mpq_cmp_i64(*argv[0]->value.as_number->n.mpq,
+                       argv[1]->value.as_number->n.i64) > 0
                ? ARGON_TRUE
                : ARGON_FALSE;
   }
@@ -1032,13 +1033,13 @@ ARGON_METHOD(ARGON_NUMBER_TYPE, __greater_than_equal__, {
                ? ARGON_TRUE
                : ARGON_FALSE;
   } else if (argv[0]->value.as_number->is_int64) {
-    return mpq_cmp_ui(*argv[1]->value.as_number->n.mpq,
-                      argv[0]->value.as_number->n.i64, 1) <= 0
+    return mpq_cmp_i64(*argv[1]->value.as_number->n.mpq,
+                       argv[0]->value.as_number->n.i64) <= 0
                ? ARGON_TRUE
                : ARGON_FALSE;
   } else {
-    return mpq_cmp_ui(*argv[0]->value.as_number->n.mpq,
-                      argv[1]->value.as_number->n.i64, 1) >= 0
+    return mpq_cmp_i64(*argv[0]->value.as_number->n.mpq,
+                       argv[1]->value.as_number->n.i64) >= 0
                ? ARGON_TRUE
                : ARGON_FALSE;
   }
@@ -1495,6 +1496,17 @@ void mpq_set_si64(mpq_t q, int64_t n, int64_t d) {
 
   mpz_clear(num);
   mpz_clear(den);
+}
+
+int mpq_cmp_i64(const mpq_t q, int64_t n) {
+  if (n >= LONG_MIN && n <= LONG_MAX)
+    return mpq_cmp_si(q, (long)n, 1);
+  mpq_t other;
+  mpq_init(other);
+  mpq_set_si64(other, n, 1);
+  int result = mpq_cmp(q, other);
+  mpq_clear(other);
+  return result;
 }
 
 ArgonObject *new_number_object_from_num_and_den(int64_t n, int64_t d) {

@@ -17,6 +17,10 @@ extern ArgonObject *ARGON_NUMBER_TYPE;
 
 void mpq_set_si64(mpq_t q, int64_t n, int64_t d);
 
+/* Compares q with a signed 64-bit integer, like mpq_cmp_si (whose long is
+ * only 32 bits on some platforms). */
+int mpq_cmp_i64(const mpq_t q, int64_t n);
+
 void create_ARGON_NUMBER_TYPE();
 
 ArgonObject *new_number_object(mpq_t number);
